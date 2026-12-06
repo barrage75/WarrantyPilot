@@ -35,6 +35,7 @@ class LocalSmtpTransport:
         if host != "127.0.0.1":
             raise ValueError("SMTP local uniquement")
         self.host, self.port = host, port
+        Path(maildir_path).parent.mkdir(parents=True, exist_ok=True)
         self.maildir = mailbox.Maildir(str(maildir_path), create=True)
         self.sent = self.maildir.add_folder("sent")
 

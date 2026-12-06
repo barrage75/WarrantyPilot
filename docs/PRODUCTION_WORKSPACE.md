@@ -4,7 +4,7 @@ Warranty ouvre un espace pour une seule entreprise par installation. Ne
 réutilisez pas la base ni les dossiers de la démo : par défaut, la production
 utilise `runtime/production/` et démarre sans données Appelia.
 
-Depuis la racine du dépôt, générez deux secrets distincts et conservez-les dans
+Depuis la racine du dépôt, générez trois secrets distincts et conservez-les dans
 votre gestionnaire de secrets. Adaptez le nom d'hôte à votre installation :
 
 ```sh
@@ -12,8 +12,12 @@ export WP_MODE=production
 export WP_ENV=production
 export WP_JOURNAL_ANCHOR_KEY="$(openssl rand -hex 32)"
 export WP_SETUP_KEY="$(openssl rand -hex 32)"
+# Chiffre les mots de passe des boîtes e-mail ; sans elle, la messagerie est désactivée.
+export WP_SECRET_KEY="$(openssl rand -hex 32)"
 export WP_TRUSTED_HOSTS='["warranty.votre-domaine.fr"]'
 export WP_CORS_ORIGINS='["https://warranty.votre-domaine.fr"]'
+# Facultatif au démarrage ; l'expéditeur de production vient du contact ou de la boîte configurée.
+export WP_EMAIL_SENDER='warranty@votre-domaine.fr'
 mkdir -p runtime/production
 uv sync --project backend --locked
 uv run --project backend alembic -c backend/alembic.ini upgrade head

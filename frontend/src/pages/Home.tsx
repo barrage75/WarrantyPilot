@@ -88,7 +88,7 @@ export default function Home() {
  return <div className="space-y-7">
   <header className="grid items-center gap-5 md:grid-cols-[minmax(0,1fr)_minmax(240px,420px)]">
    <div className="min-w-0"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("greeting", { name: user?.name.split(" ")[0] ?? "" })}</h1><p className="mt-2 max-w-xl text-muted">{t("heading")}</p>
-    <div className="mt-5 flex flex-wrap items-center gap-3"><Button asChild><Link to="/chat"><Wrench size={17}/>{t("reportFault")}<ChevronRight size={16}/></Link></Button><span className="rounded-full bg-idle-soft px-3 py-1.5 text-xs font-medium text-muted">{t("demoData")}</span></div>
+    <div className="mt-5 flex flex-wrap items-center gap-3"><Button asChild><Link to="/chat"><Wrench size={17}/>{t("reportFault")}<ChevronRight size={16}/></Link></Button>{!user?.workspace && <span className="rounded-full bg-idle-soft px-3 py-1.5 text-xs font-medium text-muted">{t("demoData")}</span>}</div>
    </div>
    <img src={heroImage} alt="" aria-hidden="true" className="hidden h-52 w-full object-contain md:block lg:h-56"/>
   </header>

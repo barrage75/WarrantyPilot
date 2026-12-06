@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import i18n from "@/i18n";
-import { renderWithApi, stubHttp } from "@/test/http";
+import { renderWithApi, sessionUser, stubHttp } from "@/test/http";
 import Home, { Decisions } from "./Home";
 
 const equipment = { id: "device-1", brand: "Dell", model: "Latitude 7440", serial: "7XK4L93", category: "laptop" };
@@ -57,6 +57,18 @@ function stubHomeApi(
   return undefined;
  });
 }
+
+it("shows the demo-data pill without a production workspace", async () => {
+ stubHomeApi();
+ renderWithApi(<Home/>, "/", sessionUser);
+ expect(await screen.findByText("Données fictives")).toBeInTheDocument();
+});
+
+it("hides the demo-data pill for a production workspace", () => {
+ stubHomeApi();
+ renderWithApi(<Home/>, "/", { ...sessionUser, workspace: "Atelier Qualité" });
+ expect(screen.queryByText("Données fictives")).not.toBeInTheDocument();
+});
 
 it("uses the right illustrations, compact mobile grid, and whole-euro KPI formatting", async () => {
  stubHomeApi();
