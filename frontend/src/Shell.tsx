@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import * as Popover from "@radix-ui/react-popover";
@@ -37,12 +37,11 @@ function UserMenu() {
  const { t, i18n } = useTranslation();
  const { user } = useOperator();
  const { t: tb } = useTranslation("bento");
- const [hasOpened, setHasOpened] = useState(false);
- const agent = useAgentStatus(hasOpened), toggle = useToggleAgent(), journal = useJournal(hasOpened);
+ const agent = useAgentStatus(), toggle = useToggleAgent(), journal = useJournal();
  const known = !!agent.data && !agent.isError;
  const paused = agent.data?.paused;
  const firstName = user?.name.split(" ")[0] ?? t("operator");
- return <Popover.Root onOpenChange={open => { if (open) setHasOpened(true); }}>
+ return <Popover.Root>
   <Popover.Trigger asChild><Button variant="outline" data-testid="user-menu-trigger" aria-label={tb("userMenu", { name: firstName })} className="gap-2 border-line px-2.5 text-ink">
    <span aria-hidden="true" className="grid h-7 w-7 place-items-center rounded-full bg-accent text-xs font-semibold text-white">{firstName.charAt(0).toLocaleUpperCase()}</span><span className="hidden sm:inline">{firstName}</span><ChevronDown size={16}/>
   </Button></Popover.Trigger>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -95,16 +95,4 @@ it("reports a failed reset", async () => {
  status = 500; await userEvent.click(screen.getByRole("button", { name: "Réinitialiser la démo" }));
  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmer la remise à zéro" }));
  expect(await screen.findByRole("alert")).toHaveTextContent("API indisponible");
-});
-it("keeps reset confirmation disabled while an API query is still running", async () => {
- const { cache } = show(<Demo/>);
- await screen.findByText("Fictional fix");
- let finish!: (value: string) => void;
- const query = new Promise<string>(resolve => { finish = resolve; });
- const pending = cache.fetchQuery({ queryKey: ["pending"], queryFn: () => query });
- await userEvent.click(screen.getByRole("button", { name: "Réinitialiser la démo" }));
- const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmer la remise à zéro" });
- expect(confirm).toBeDisabled();
- await act(async () => { finish("finished"); await pending; });
- await waitFor(() => expect(confirm).toBeEnabled());
 });

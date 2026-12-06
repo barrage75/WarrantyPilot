@@ -28,6 +28,4 @@ it("opens an authenticated deep link and navigates to another lazy page", async 
  expect(await screen.findByRole("note", { name: "Mention IA" })).toBeInTheDocument();
  expect(screen.getByRole("navigation")).toBe(nav);
  expect(calls).toContainEqual({ method: "GET", path: "/api/manufacturers" });
- expect(calls.filter(call => call.path === "/api/auth/me")).toHaveLength(1);
- expect(calls.some(call => ["/api/agent/status", "/api/journal/verify"].includes(call.path))).toBe(false);
 });

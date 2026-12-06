@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { client, localRequest, resetDemo, unwrap } from "./client";
+import { client, localRequest, unwrap } from "./client";
 import type { components } from "./schema";
 import type { MethodResponse } from "openapi-fetch";
 import type { AgentStatusLocal, JournalVerifyLocal, JournalAnchorLocal, PreflightLocal, ResetLocal } from "./untyped";
@@ -11,16 +11,16 @@ export function useUpdateSettings() {
  const cache = useQueryClient();
  return useMutation({ mutationFn: async (body: components["schemas"]["Settings-Input"]) => unwrap(await client.PUT("/api/settings", { body })), onSuccess: () => { void cache.invalidateQueries({ queryKey: ["settings"] }); void cache.invalidateQueries({ queryKey: ["agent"] }); } });
 }
-export const useAgentStatus = (enabled = true) => useQuery({ queryKey: ["agent"], queryFn: () => localRequest<AgentStatusLocal>("/agent/status"), enabled, refetchInterval: 5000 });
+export const useAgentStatus = () => useQuery({ queryKey: ["agent"], queryFn: () => localRequest<AgentStatusLocal>("/agent/status"), refetchInterval: 5000 });
 export function useToggleAgent() {
  const cache = useQueryClient();
  return useMutation({ mutationFn: (paused: boolean) => localRequest<AgentStatusLocal>(paused ? "/agent/resume" : "/agent/pause", "POST"), onSuccess: (data) => { cache.setQueryData(["agent"], data); void cache.invalidateQueries({ queryKey: ["journal"] }); } });
 }
-export const useJournal = (enabled = true) => useQuery({ queryKey: ["journal"], queryFn: () => localRequest<JournalVerifyLocal>("/journal/verify"), enabled, refetchInterval: 10000 });
+export const useJournal = () => useQuery({ queryKey: ["journal"], queryFn: () => localRequest<JournalVerifyLocal>("/journal/verify"), refetchInterval: 10000 });
 export const usePreflight = () => useQuery({ queryKey: ["preflight"], queryFn: () => localRequest<PreflightLocal>("/demo/preflight") });
 export function useResetDemo() {
  const cache = useQueryClient();
- return useMutation({ mutationFn: resetDemo<ResetLocal>, onSuccess: async () => { await cache.cancelQueries(); cache.removeQueries({ queryKey: ["events"] }); void cache.invalidateQueries(); } });
+ return useMutation({ mutationFn: () => localRequest<ResetLocal>("/demo/reset", "POST", { confirm: "RESET" }), onSuccess: async () => { await cache.cancelQueries(); cache.removeQueries({ queryKey: ["events"] }); await cache.invalidateQueries(); } });
 }
 export function useAnchorJournal() {
  const cache = useQueryClient();
