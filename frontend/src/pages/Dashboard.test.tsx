@@ -38,3 +38,20 @@ it("handles scan errors without inventing savings (English)", async () => {
  expect(await screen.findByText("Unable to load the report.")).toBeInTheDocument();
  expect(screen.queryByText("Avoided purchases")).not.toBeInTheDocument();
 });
+
+it("lets the operator run another scan if the server no longer knows the previous scan", async () => {
+ let launches = 0;
+ calls = stubHttp(call => {
+  if (call.method === "POST" && call.path === "/api/scan") return Response.json({ scan_id: "s" + ++launches }, { status: 202 });
+  if (call.path === "/api/scan/s1") return Response.json({ detail: "Scan not found" }, { status: 404 });
+  if (call.path === "/api/scan/s2") return Response.json({ ...base, scanId: "s2", status: "completed", documentsDone: 65 });
+ });
+ renderWithApi(<Dashboard/>);
+ const run = screen.getByRole("button", { name: "Lancer le scan" });
+ await userEvent.click(run);
+ expect(await screen.findByRole("alert")).toHaveTextContent("Dossier ou ressource introuvable.");
+ expect(run).toBeEnabled();
+ await userEvent.click(run);
+ expect(await screen.findByText(/Scan terminé : 65 \/ 65 documents lus/)).toBeInTheDocument();
+ expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

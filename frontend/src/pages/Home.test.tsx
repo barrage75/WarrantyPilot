@@ -122,6 +122,16 @@ it("shows the effective channel on in-progress cases", async () => {
  expect(caseCard).not.toHaveTextContent("Traitement manuel");
 });
 
+it("does not show an empty in-progress list when cases could not load", async () => {
+ stubHttp(call => {
+  if (call.path === "/api/cases") return new Response(null, { status: 503 });
+  return Response.json([]);
+ });
+ renderWithApi(<Home/>);
+ expect(await screen.findByText("Impossible de charger les dossiers en cours.")).toBeInTheDocument();
+ expect(screen.queryByText("Aucun dossier en cours")).not.toBeInTheDocument();
+});
+
 it("keeps the decision queue in one card with compact rows and collapsed disclosures", async () => {
  stubHomeApi([caseItem]);
  renderWithApi(<Decisions/>);

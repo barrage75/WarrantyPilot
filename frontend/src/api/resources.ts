@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { client, unwrap } from "./client";
+import { ApiError, client, unwrap } from "./client";
 import type { components } from "./schema";
 export type Person = components["schemas"]["Person"];
 export type Equipment = components["schemas"]["Equipment"];
@@ -15,7 +15,14 @@ export const useCaseActions = (id: string) => useQuery({ queryKey: ["actions", i
 export const startConversation = async () => unwrap(await client.POST("/api/chat/conversations"));
 export const sendChatMessage = async (conversationId: string, text: string, reporterId: string) => unwrap(await client.POST("/api/chat/conversations/{conversation_id}/messages", { params: { path: { conversation_id: conversationId } }, body: { text, reporter_id: reporterId } }));
 export const startScan = async () => unwrap(await client.POST("/api/scan"));
-export const useScan = (scanId?: string) => useQuery({ queryKey: ["scan", scanId], queryFn: async () => unwrap(await client.GET("/api/scan/{scan_id}", { params: { path: { scan_id: scanId! } } })), enabled: !!scanId, refetchInterval: query => query.state.data?.status === "running" || !query.state.data ? 500 : false });
+export const isScanMissing = (error: unknown) => error instanceof ApiError && error.status === 404;
+export const useScan = (scanId?: string) => useQuery({
+ queryKey: ["scan", scanId],
+ queryFn: async () => unwrap(await client.GET("/api/scan/{scan_id}", { params: { path: { scan_id: scanId! } } })),
+ enabled: !!scanId,
+ retry: (count, error) => count < 3 && !isScanMissing(error),
+ refetchInterval: query => !isScanMissing(query.state.error) && (!query.state.data || query.state.data.status === "running") ? 500 : false,
+});
 export const usePurchaseRequests = () => useQuery({ queryKey: ["purchase-requests"], queryFn: async () => unwrap(await client.GET("/api/purchase-requests")) });
 export type PurchaseAction = { kind: "decide"; choice: "suspend" | "keep"; reason?: string } | { kind: "confirm-cancellation" } | { kind: "resolve-case" };
 export function usePurchaseAction(id: string) {

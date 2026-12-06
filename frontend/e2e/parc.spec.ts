@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { configureDemo, demoIdentities, fakeCase, resetFromUi } from "./helpers";
+import { configureDemo, demoIdentities, fakeCase, openUserMenu, resetFromUi } from "./helpers";
 
 test("fleet uses seeded equipment, server filters, pagination and an Escape-safe detail sheet", async ({ page }) => {
  await resetFromUi(page);
@@ -27,6 +27,15 @@ test("fleet uses seeded equipment, server filters, pagination and an Escape-safe
  await page.keyboard.press("Escape");
  await expect(dialog).not.toBeVisible();
  await expect(tile).toBeFocused();
+ await page.setViewportSize({ width: 390, height: 844 });
+ await openUserMenu(page);
+ await page.getByRole("combobox", { name: "Langue" }).selectOption("en");
+ await page.keyboard.press("Escape");
+ const alternate = items.find(item => item.serial !== device.serial)!;
+ const search = page.getByRole("searchbox", { name: "Name, person or serial number…" });
+ await expect(search).toBeVisible();
+ await search.fill(alternate.serial);
+ await expect(page.getByTestId("equipment-tile")).toHaveAccessibleName(alternate.label);
 });
 
 test("command palette searches equipment and navigates from the current fleet page", async ({ page }) => {
