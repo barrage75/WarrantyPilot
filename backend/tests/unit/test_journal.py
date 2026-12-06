@@ -158,3 +158,19 @@ def test_concurrent_appends_keep_a_contiguous_valid_chain(tmp_path, app_settings
         assert result["checked"] == 20
     finally:
         engine.dispose()
+
+
+def test_duplicate_anchor_line_is_detected(session_factory, app_settings) -> None:
+    with session_factory.begin() as session:
+        append_event(session, EventType.DEMO_RESET)
+        saved_anchor = anchor(session, app_settings)
+    anchor_file = app_settings.anchor_file
+    with anchor_file.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(saved_anchor) + "\n")
+
+    with session_factory() as session:
+        result = verify(session, app_settings)
+
+    assert result["ok"] is False
+    assert result["anchors_ok"] is False
+    assert result["first_bad_seq"] == saved_anchor["seq"]

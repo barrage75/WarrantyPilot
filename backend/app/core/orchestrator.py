@@ -179,6 +179,7 @@ class Orchestrator:
             if case.status in {
                 CaseStatus.TRACKED,
                 CaseStatus.RESOLVED,
+                CaseStatus.CANCELLED,
                 CaseStatus.MANUAL_TAKEOVER,
             }:
                 return case
@@ -251,6 +252,8 @@ class Orchestrator:
                     )
                 final_status = self._complete_tracking(session, case, sent_status)
                 return case.model_copy(update={"status": final_status})
+            if case.status == CaseStatus.SENDING:
+                return case
             if case.status == CaseStatus.SENT:
                 raise ValueError("sent cases must have a successful ActionResult")
 

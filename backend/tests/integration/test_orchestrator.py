@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, timedelta
 
 from sqlalchemy import select, update
@@ -210,6 +211,51 @@ async def test_exhausted_retries_escalate_to_manual_takeover(session_factory, ap
     assert (await orchestrator.run(case.id)).status == CaseStatus.FAILED
     assert (await orchestrator.run(case.id)).status == CaseStatus.MANUAL_TAKEOVER
     assert len(adapter.calls) == 2
+
+
+async def test_run_preserves_a_rejected_case(session_factory, app_settings) -> None:
+    case, _ = create_case(session_factory)
+    adapter = FakeEmailAdapter()
+    orchestrator = make_orchestrator(session_factory, app_settings, adapter)
+    assert (await orchestrator.run(case.id)).status == CaseStatus.AWAITING_VALIDATION
+    with session_factory.begin() as session:
+        session.execute(
+            update(cases)
+            .where(cases.c.id == str(case.id))
+            .values(status=CaseStatus.CANCELLED.value)
+        )
+
+    assert (await orchestrator.run(case.id)).status == CaseStatus.CANCELLED
+    assert adapter.calls == []
+
+
+async def test_overlapping_runs_report_sending_until_action_finishes(
+    session_factory, app_settings
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class BlockingEmailAdapter(FakeEmailAdapter):
+        async def execute(self, action: Action) -> ActionResult:
+            started.set()
+            await release.wait()
+            return await super().execute(action)
+
+    case, person_id = create_case(session_factory, allowlist=["warranty@revendeur-test.example"])
+    adapter = BlockingEmailAdapter()
+    orchestrator = make_orchestrator(session_factory, app_settings, adapter)
+    assert (await orchestrator.run(case.id)).status == CaseStatus.AWAITING_VALIDATION
+    approve(session_factory, case.id, person_id)
+
+    first = asyncio.create_task(orchestrator.run(case.id))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        assert (await orchestrator.run(case.id)).status == CaseStatus.SENDING
+    finally:
+        release.set()
+        completed = await first
+    assert completed.status == CaseStatus.TRACKED
+    assert len(adapter.calls) == 1
 
 
 async def test_interrupted_send_is_failed_and_not_replayed(session_factory, app_settings) -> None:

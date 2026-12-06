@@ -1,5 +1,5 @@
 import time
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -20,6 +20,8 @@ from app.core.tables import (
     events,
     incidents,
     people,
+    purchase_requests,
+    rights,
     verdicts,
 )
 from app.testing.fakes import FakeRulesEngine
@@ -342,6 +344,40 @@ def test_scan_runs_in_background_and_reports_document_progress(scan_engine, app_
     )
 
 
+@pytest.mark.parametrize("also_active", [False, True])
+def test_purchase_guard_uses_only_rights_active_today(
+    db_engine, session_factory, app_settings, also_active
+) -> None:
+    application = create_app(app_settings=app_settings, app_engine=db_engine)
+    with TestClient(application) as client:
+        login(client, person_id=SAMY_ID)
+        _reset(client)
+        today = app_settings.today
+        with session_factory.begin() as session:
+            equipment_id = session.scalar(select(purchase_requests.c.equipment_id))
+            session.execute(
+                update(rights)
+                .where(rights.c.equipment_id == equipment_id)
+                .values(start_date=today + timedelta(days=1), end_date=today + timedelta(days=30))
+            )
+            if also_active:
+                session.execute(
+                    insert(rights).values(
+                        id=str(uuid4()),
+                        equipment_id=equipment_id,
+                        right_type="standard",
+                        rule_id="test-active",
+                        start_date=today - timedelta(days=30),
+                        end_date=today,
+                        evidence=[],
+                    )
+                )
+        result = client.get("/api/purchase-requests")
+
+    assert result.status_code == 200, result.text
+    assert result.json()[0]["verdict"] == ("covered" if also_active else "to_verify")
+
+
 def test_purchase_guard_requires_reason_and_realizes_savings_after_both_conditions(
     db_engine, session_factory, app_settings
 ) -> None:
@@ -391,11 +427,20 @@ def test_purchase_guard_requires_reason_and_realizes_savings_after_both_conditio
                 update(cases).where(cases.c.id == case_id).values(status=CaseStatus.RESOLVED.value)
             )
         realized = client.post(f"/api/purchase-requests/{purchase['id']}/resolve-case")
+        repeated = client.post(f"/api/purchase-requests/{purchase['id']}/resolve-case")
 
     assert realized.status_code == 200
     assert realized.json()["state"] == "saving_realized"
     assert realized.json()["cancelledAt"]
     assert realized.json()["resolvedAt"]
+    assert repeated.status_code == 200
+    assert repeated.json() == realized.json()
+    with session_factory() as session:
+        session.execute(
+            select(events.c.seq).where(
+                events.c.type == EventType.PURCHASE_GUARD_SAVING_REALIZED.value
+            )
+        ).scalar_one()
 
 
 def test_purchase_cancellation_requires_existing_person(
