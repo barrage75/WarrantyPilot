@@ -11,9 +11,9 @@ from uuid import uuid4
 import openpyxl
 import pytest
 
-from app.ingestion import tabular as tabular_module
 from app.core.db import create_schema, make_engine, make_session_factory
 from app.core.tables import equipment, people, suppliers
+from app.ingestion import tabular as tabular_module
 from app.ingestion.tabular import (
     EQUIPMENT_CSV_TEMPLATE,
     PEOPLE_CSV_TEMPLATE,
@@ -141,11 +141,11 @@ def test_import_creates_and_fills_supplier_email_without_overwriting(
     table = parse_tabular_file(
         "fleet.csv",
         (
-            "brand,model,serial,supplier,supplier_email\n"
-            "Dell,Latitude,SN-EMAIL-NEW,New Supplier,new@example.fr\n"
-            "Dell,Latitude,SN-EMAIL-FILL,Blank Supplier,fill@example.fr\n"
-            "Dell,Latitude,SN-EMAIL-KEEP,Saved Supplier,overwrite@example.fr\n"
-        ).encode(),
+            b"brand,model,serial,supplier,supplier_email\n"
+            b"Dell,Latitude,SN-EMAIL-NEW,New Supplier,new@example.fr\n"
+            b"Dell,Latitude,SN-EMAIL-FILL,Blank Supplier,fill@example.fr\n"
+            b"Dell,Latitude,SN-EMAIL-KEEP,Saved Supplier,overwrite@example.fr\n"
+        ),
     )
     mapping = suggest_mapping("equipment", table.headers)
     with make_session_factory(engine)() as session:
@@ -176,14 +176,10 @@ def test_parse_xlsx_equipment() -> None:
 
 
 @pytest.mark.parametrize("guard", ["uncompressed_size", "compression_ratio", "entry_count"])
-def test_xlsx_rejects_unsafe_zip_archives(
-    monkeypatch: pytest.MonkeyPatch, guard: str
-) -> None:
+def test_xlsx_rejects_unsafe_zip_archives(monkeypatch: pytest.MonkeyPatch, guard: str) -> None:
     content = _make_xlsx(["Name"], [["Élodie"]])
     if guard == "uncompressed_size":
-        monkeypatch.setattr(
-            tabular_module, "MAX_XLSX_UNCOMPRESSED_BYTES", 1, raising=False
-        )
+        monkeypatch.setattr(tabular_module, "MAX_XLSX_UNCOMPRESSED_BYTES", 1, raising=False)
     elif guard == "compression_ratio":
         archive = io.BytesIO(content)
         with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_DEFLATED) as workbook:

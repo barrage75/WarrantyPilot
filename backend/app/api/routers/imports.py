@@ -696,7 +696,10 @@ def confirm_fact(
     if row["field"] == FactField.SECURITY_SUSPICIOUS.value:
         raise HTTPException(
             status_code=409,
-            detail="Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être modifiés.",
+            detail=(
+                "Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être "
+                "modifiés."
+            ),
         )
     if document_id is not None:
         quarantine_state = session.execute(
@@ -717,7 +720,10 @@ def confirm_fact(
         if quarantine_state == "quarantined" or security_fact is not None:
             raise HTTPException(
                 status_code=409,
-                detail="Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être modifiés.",
+                detail=(
+                    "Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être "
+                    "modifiés."
+                ),
             )
     new_value = body.value if body.value is not None else row["value"]
     session.execute(

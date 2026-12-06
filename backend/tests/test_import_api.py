@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import struct
-import time
-import asyncio
 import threading
+import time
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,19 +17,18 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy.orm import Session
 
 from app.api.main import create_app
 from app.api.routers import imports as import_routes
 from app.contracts.enums import EventType, FactSource
-from app.core.journal import append_event
 from app.core.db import create_schema, make_engine
+from app.core.journal import append_event
 from app.core.settings import AppSettings
 from app.core.tables import documents, equipment, events, facts, suppliers
 from tests.auth_helpers import login
-from sqlalchemy.orm import Session
 
 
 @contextmanager
@@ -224,9 +223,7 @@ def test_tabular_routes_parse_in_worker_threads(
     assert all(thread_id in worker_thread_ids for thread_id in parser_thread_ids)
 
 
-@pytest.mark.parametrize(
-    "path", ["/api/import/parse", "/api/import/preview", "/api/import/commit"]
-)
+@pytest.mark.parametrize("path", ["/api/import/parse", "/api/import/preview", "/api/import/commit"])
 def test_tabular_routes_read_body_before_workspace_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
@@ -250,9 +247,7 @@ def test_tabular_routes_read_body_before_workspace_check(
             return original_workspace_check(session, production_settings)
 
         monkeypatch.setattr(import_routes, "_parse_multipart", read_multipart_first)
-        monkeypatch.setattr(
-            import_routes, "_require_workspace_ready", check_workspace_after_body
-        )
+        monkeypatch.setattr(import_routes, "_require_workspace_ready", check_workspace_after_body)
         response = client.post(
             path,
             files={"file": ("fleet.csv", csv_bytes, "text/csv")},
@@ -455,17 +450,12 @@ def test_fact_confirmation_rejects_quarantined_documents_and_security_facts(
 
         with engine.connect() as conn:
             assert (
-                conn.execute(facts.select().where(facts.c.id == quarantined_fact_id))
-                .one()
-                .value
+                conn.execute(facts.select().where(facts.c.id == quarantined_fact_id)).one().value
                 == "UNTRUSTED-SERIAL"
             )
-            assert (
-                conn.execute(facts.select().where(facts.c.id == security_fact_id))
-                .one()
-                .value
-                == [{"kind": "hidden_text"}]
-            )
+            assert conn.execute(
+                facts.select().where(facts.c.id == security_fact_id)
+            ).one().value == [{"kind": "hidden_text"}]
             corrected_events_after = sum(
                 row.type == EventType.FACT_CORRECTED.value for row in conn.execute(events.select())
             )
