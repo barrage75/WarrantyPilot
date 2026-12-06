@@ -415,6 +415,22 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         imap.messages[b"7"] = failure.as_bytes()
         assert api.post("/api/mailbox/poll").json()["messages"][0]["state"] == "duplicate"
 
+        forwarded = mail(
+            "Message pour information.",
+            sender="employee@company.fr",
+            message_id="<forwarded@company.fr>",
+        )
+        forwarded.add_attachment(failure, filename="incident.eml")
+        imap.messages[b"10"] = forwarded.as_bytes()
+        assert api.post("/api/mailbox/poll").json()["messages"] == [
+            {
+                "message_id": "<forwarded@company.fr>",
+                "state": "ignored",
+                "reason": "other",
+                "rejected": ["invalid_attachment"],
+            }
+        ]
+
         imap.messages[b"8"] = mail("Message périodique").as_bytes()
         assert api.put("/api/mailbox", json={**config, "interval_seconds": 1}).status_code == 200
         deadline = monotonic() + 5

@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import zipfile
+import zlib
 from email import policy
 from email.parser import BytesParser
 from io import BytesIO
@@ -302,7 +303,7 @@ def _extract_batch_files(files: list[tuple[str, str, bytes]]) -> list[tuple[str,
                         extracted.append((leaf_name, archive.read(info)))
             except HTTPException:
                 raise
-            except zipfile.BadZipFile as exc:
+            except (zipfile.BadZipFile, RuntimeError, EOFError, OSError, zlib.error) as exc:
                 raise HTTPException(
                     status_code=400, detail=f"Archive ZIP invalide : {filename}"
                 ) from exc

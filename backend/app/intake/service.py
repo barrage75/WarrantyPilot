@@ -4,10 +4,10 @@ import asyncio
 import hashlib
 import logging
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from email.errors import MessageError
-from email.message import EmailMessage
+from email.message import EmailMessage, MIMEPart
 from email.utils import getaddresses
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -28,6 +28,18 @@ if TYPE_CHECKING:
     from app.core.orchestrator import Orchestrator
 
 logger = logging.getLogger(__name__)
+
+
+def _message_parts(message: MIMEPart) -> Iterator[MIMEPart]:
+    if (
+        message.get_content_maintype() == "multipart"
+        and message.get_filename() is None
+        and message.get_content_disposition() != "attachment"
+    ):
+        for part in message.iter_parts():
+            yield from _message_parts(part)
+    else:
+        yield message
 
 
 @dataclass
@@ -163,9 +175,7 @@ class IntakeService:
         candidates: list[tuple[str, bytes]] = []
         rejected: list[str] = []
         try:
-            for part in message.walk():
-                if part.is_multipart():
-                    continue
+            for part in _message_parts(message):
                 filename = part.get_filename()
                 if filename is not None or part.get_content_disposition() == "attachment":
                     content = part.get_payload(decode=True)

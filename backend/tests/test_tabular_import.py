@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -85,6 +86,51 @@ def test_parse_xlsx_equipment() -> None:
 def test_parse_rejects_unsupported_extension() -> None:
     with pytest.raises(TabularImportError):
         parse_tabular_file("fleet.txt", b"a,b\n1,2\n")
+
+
+def test_csv_headers_are_unique_even_with_literal_numbered_labels() -> None:
+    table = parse_tabular_file(
+        "people.csv", "Nom;Nom;Nom (2)\nÉlodie;Léa;André\n".encode("utf-8-sig")
+    )
+    assert table.rows == [["Élodie", "Léa", "André"]]
+    assert len(set(table.headers)) == len(table.headers)
+
+
+def test_csv_oversized_field_is_reported_as_a_parse_error() -> None:
+    content = b"Nom;Service\n" + b"x" * (256 * 1024) + b";IT\n"
+    with pytest.raises(TabularImportError) as error:
+        parse_tabular_file("people.csv", content)
+    assert error.value.status_code == 400
+
+
+def test_xlsx_corrupt_worksheet_rows_are_reported_as_a_parse_error() -> None:
+    original = _make_xlsx(["Nom"], [["Élodie"]])
+    corrupt = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(original)) as source, zipfile.ZipFile(corrupt, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.removesuffix(b"</worksheet>")
+            target.writestr(name, data)
+
+    with pytest.raises(TabularImportError) as error:
+        parse_tabular_file("people.xlsx", corrupt.getvalue())
+    assert error.value.status_code == 400
+
+
+@pytest.mark.parametrize("price", ["NaN", "Infinity", "1E+100"])
+def test_invalid_equipment_price_is_reported_on_its_row(tmp_path: Path, price: str) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'fleet.db'}")
+    create_schema(engine)
+    table = parse_tabular_file(
+        "fleet.csv", f"brand,model,serial,purchase_price\nDell,Latitude,ABC,{price}\n".encode()
+    )
+    with make_session_factory(engine)() as session:
+        preview = preview_equipment_import(
+            session, table, suggest_mapping("equipment", table.headers)
+        )
+    assert preview.rows[0].status == "error"
+    assert preview.rows[0].errors == [f"Prix invalide : {price}"]
 
 
 def test_preview_and_commit_equipment_with_dedup_and_warranty(tmp_path: Path) -> None:
