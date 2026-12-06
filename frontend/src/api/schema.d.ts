@@ -684,6 +684,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Mailbox */
+        get: operations["read_mailbox_api_mailbox_get"];
+        /** Update Mailbox */
+        put: operations["update_mailbox_api_mailbox_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Mailbox */
+        post: operations["test_mailbox_api_mailbox_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll Now */
+        post: operations["poll_now_api_mailbox_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/status": {
         parameters: {
             query?: never;
@@ -1010,6 +1062,15 @@ export interface components {
             /** Person Id */
             person_id?: string | null;
         };
+        /** ConnectionResult */
+        ConnectionResult: {
+            /** Ok */
+            ok: boolean;
+            /** Stage */
+            stage: string;
+            /** Detail */
+            detail: string;
+        };
         /**
          * Coverage
          * @enum {string}
@@ -1096,7 +1157,21 @@ export interface components {
          * DocumentSource
          * @enum {string}
          */
-        DocumentSource: "upload" | "gmail" | "facturx";
+        DocumentSource: "upload" | "gmail" | "email" | "facturx";
+        /** Endpoint */
+        Endpoint: {
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /**
+             * Security
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /** Username */
+            username: string;
+        };
         /** Equipment */
         Equipment: {
             /**
@@ -1258,6 +1333,46 @@ export interface components {
             person_id: string;
             /** Password */
             password: string;
+        };
+        /** MailConfig */
+        MailConfig: {
+            smtp: components["schemas"]["Endpoint"];
+            imap: components["schemas"]["Endpoint"];
+            /** Sender */
+            sender: string;
+            /**
+             * Folder
+             * @default INBOX
+             */
+            folder: string;
+            /**
+             * Interval Seconds
+             * @default 300
+             */
+            interval_seconds: number;
+        };
+        /** MailView */
+        MailView: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "local" | "gmail" | "smtp_imap" | "error";
+            /** Source */
+            source?: ("database" | "environment") | null;
+            config?: components["schemas"]["MailConfig"] | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Can Save
+             * @default false
+             */
+            can_save: boolean;
+            /**
+             * Demo Mode
+             * @default true
+             */
+            demo_mode: boolean;
         };
         /** ManualProofRequest */
         ManualProofRequest: {
@@ -1597,6 +1712,11 @@ export interface components {
             email_allowlist?: string[];
             /** Browser Allowed Origins */
             browser_allowed_origins?: string[];
+        };
+        /** TestResult */
+        TestResult: {
+            smtp: components["schemas"]["ConnectionResult"];
+            imap: components["schemas"]["ConnectionResult"];
         };
         /** ValidationError */
         ValidationError: {
@@ -2744,6 +2864,88 @@ export interface operations {
         };
     };
     anchor_journal_api_journal_anchor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    read_mailbox_api_mailbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    update_mailbox_api_mailbox_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    test_mailbox_api_mailbox_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+        };
+    };
+    poll_now_api_mailbox_poll_post: {
         parameters: {
             query?: never;
             header?: never;

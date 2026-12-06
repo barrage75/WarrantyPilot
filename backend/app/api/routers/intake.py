@@ -142,21 +142,40 @@ def get_intake(request: Request) -> IntakeService:
     injected = request.app.state.services.get("intake")
     if injected is not None:
         return cast(IntakeService, injected)
-    # No shared AppSettings edit: these runtime paths belong to this lot.
     return IntakeService(
         MaildirInbox(Path(os.getenv("WP_INTAKE_MAILDIR", "runtime/inbox"))),
-        DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", "runtime/intake/documents"))),
+        intake_documents(),
     )
+
+
+def intake_documents() -> DocumentIntake:
+    return DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", "runtime/intake/documents")))
 
 
 @router.post("/intake/poll")
 async def poll(
+    request: Request,
     intake: IntakeService = Depends(get_intake),
     session: Session = Depends(get_session),
     _operator: Operator = Depends(require_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> dict[str, object]:
     try:
+        runtime = getattr(request.app.state, "mail_runtime", None)
+        if runtime is not None and "intake" not in request.app.state.services:
+            _, view = runtime.resolve()
+            if view.mode == "smtp_imap":
+                from app.api.routers.mailbox import poll_mailbox
+
+                return await poll_mailbox(request.app, runtime)
+            if view.mode == "error":
+                raise HTTPException(status_code=409, detail=view.problem)
+            if view.mode == "gmail" and runtime.gmail is not None:
+                intake = IntakeService(
+                    runtime.gmail, intake.documents, demo_senders=runtime.settings.demo_mode
+                )
+            if view.mode == "local" and not runtime.settings.demo_mode:
+                raise HTTPException(status_code=409, detail="mailbox_not_configured")
         return await intake.poll(session, orchestrator=orchestrator)
     except Exception:
         session.rollback()

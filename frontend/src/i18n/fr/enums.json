@@ -80,6 +80,7 @@
   "DocumentSource": {
     "upload": "Téléversement",
     "gmail": "Gmail",
+    "email": "E-mail",
     "facturx": "Factur-X"
   },
   "IncidentReportedVia": {

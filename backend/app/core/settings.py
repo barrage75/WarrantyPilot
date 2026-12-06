@@ -7,6 +7,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_DEMO_PASSWORD = "appelia-demo"
+DEV_MAIL_SECRET_KEY = "warrantypilot-public-demo-mail-key"
 DEFAULT_ANCHOR_KEYS = frozenset(
     {"local-dev-only-change-me", "not-a-real-key-change-before-use", ""}
 )
@@ -29,6 +30,10 @@ class AppSettings(BaseSettings):
     email_sent_ledger_path: Path = Path("runtime/email_sent.jsonl")
     email_sender: str = "warrantypilot@appelia.example"
     email_ai_disclosure: bool = True
+    secret_key: SecretStr | None = None
+    email_manufacturer_recipients: dict[str, str] = Field(default_factory=dict)
+    email_lessor_recipient: str | None = None
+    email_company_name: str = "Warranty"
     followup_interval_s: float = Field(default=0, ge=0)
     followup_outbox_path: Path = Path("runtime/followup.sqlite3")
     gmail_client_id: SecretStr | None = None
@@ -56,6 +61,16 @@ class AppSettings(BaseSettings):
         if self.environment == "dev":
             return DEV_DEMO_PASSWORD
         raise InsecureConfigurationError("WP_DEMO_PASSWORD is required outside env=dev")
+
+    def mail_secret_key(self) -> SecretStr | None:
+        if self.demo_mode and self.environment == "dev" and self.secret_key is None:
+            return SecretStr(DEV_MAIL_SECRET_KEY)
+        if self.secret_key is None or (
+            self.secret_key.get_secret_value() == DEV_MAIL_SECRET_KEY
+            and (not self.demo_mode or self.environment != "dev")
+        ):
+            return None
+        return self.secret_key
 
 
 class InsecureConfigurationError(RuntimeError):

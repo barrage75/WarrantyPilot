@@ -1,4 +1,6 @@
 import re
+from collections.abc import Iterable
+from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any, Protocol
 
@@ -17,15 +19,20 @@ class KeywordReplyClassifier:
         groups = {
             "rejected": (
                 "refusé",
+                "refusée",
                 "rejeté",
+                "rejetée",
                 "hors garantie",
                 "denied",
                 "rejected",
                 "not covered",
                 "not accepted",
                 "non accepté",
+                "non acceptée",
                 "pas accepté",
+                "pas acceptée",
                 "ne peut pas être accepté",
+                "ne peut pas être acceptée",
                 "cannot be accepted",
             ),
             "info_requested": (
@@ -34,7 +41,16 @@ class KeywordReplyClassifier:
                 "please provide",
                 "additional information",
             ),
-            "accepted": ("accepté", "approuvé", "numéro de retour", "rma", "approved", "accepted"),
+            "accepted": (
+                "accepté",
+                "acceptée",
+                "approuvé",
+                "approuvée",
+                "numéro de retour",
+                "rma",
+                "approved",
+                "accepted",
+            ),
         }
         return next(
             (
@@ -59,9 +75,19 @@ class EmailReplyChecker:
         self.sender = parseaddr(sender)[1].casefold()
 
     def check(self, case: Case) -> list[dict[str, Any]]:
+        return self.check_messages(case, self.transport.fetch_replies())
+
+    def check_messages(
+        self, case: Case, messages: Iterable[EmailMessage], *, require_reference: bool = False
+    ) -> list[dict[str, Any]]:
         ids = {e["message_id"] for e in self.ledger.for_case(str(case.id))}
         results = []
-        for msg in self.transport.fetch_replies():
+        for msg in messages:
+            if require_reference and (
+                len(msg.get_all("Message-ID", [])) != 1
+                or not str(msg.get("Message-ID", "")).strip()
+            ):
+                continue
             if str(msg.get("Message-ID", "")) in ids or (
                 self.sender and parseaddr(str(msg.get("From", "")))[1].casefold() == self.sender
             ):
@@ -71,7 +97,11 @@ class EmailReplyChecker:
                 if ids.intersection(re.findall(r"<[^<>]+>", str(msg.get(header, "")))):
                     matched = header
                     break
-            if not matched and str(msg.get("X-WarrantyPilot-Case", "")) == str(case.id):
+            if (
+                not matched
+                and not require_reference
+                and str(msg.get("X-WarrantyPilot-Case", "")) == str(case.id)
+            ):
                 matched = "X-WarrantyPilot-Case"
             if not matched:
                 continue

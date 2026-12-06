@@ -27,5 +27,51 @@
   "local": "Réglage local de ce navigateur",
   "sse": "Flux temps réel SSE",
   "sseHint": "Désactivé par défaut tant que le correctif backend n'est pas livré. Sinon, les événements sont interrogés toutes les 2 secondes.",
-  "title": "Paramètres"
+  "title": "Paramètres",
+  "mailbox": {
+    "title": "Boîte e-mail",
+    "hint": "Connectez la boîte de l’entreprise pour envoyer les demandes de garantie et recevoir les réponses, signalements de panne et factures.",
+    "modes": {
+      "local": "Aucune boîte d’entreprise connectée. La messagerie locale n’est disponible qu’en mode démo.",
+      "gmail": "L’API Gmail est configurée. Ses identifiants sont gérés dans l’environnement.",
+      "smtp_imap": "SMTP et IMAP configurés.",
+      "error": "La boîte e-mail n’est pas utilisable avec cette configuration."
+    },
+    "environment": "Ces réglages proviennent de l’environnement.",
+    "demo": "Mode démo : l’envoi à des destinataires réels est désactivé. Définissez WP_DEMO_MODE=false pour l’activer.",
+    "smtp": "SMTP · Envoi",
+    "imap": "IMAP · Réception",
+    "host": "Hôte",
+    "port": "Port",
+    "security": "Sécurité",
+    "starttls": "STARTTLS",
+    "ssl": "SSL/TLS",
+    "username": "Identifiant",
+    "password": "Mot de passe",
+    "sender": "Adresse d’expéditeur",
+    "folder": "Dossier IMAP",
+    "interval": "Intervalle de relève (secondes)",
+    "savedOnly": "Enregistrez avant de tester ou de relever. Laissez un mot de passe déjà enregistré vide pour le conserver. Saisissez 0 pour désactiver la relève automatique.",
+    "save": "Enregistrer la boîte e-mail",
+    "test": "Tester la connexion",
+    "poll": "Relever maintenant",
+    "working": "Opération en cours…",
+    "saved": "Réglages de la boîte e-mail enregistrés.",
+    "ok": "Connecté",
+    "failed": "Échec",
+    "stage": { "connect": "Connexion", "login": "Authentification", "folder": "Dossier" },
+    "pollResult": "Relève terminée : {{messages}} éléments entrants vérifiés, {{replies}} nouvelles réponses enregistrées.",
+    "errors": {
+      "request_failed": "L’opération a échoué. Vérifiez votre connexion et réessayez.",
+      "mailbox_not_configured": "Configurez d’abord SMTP et IMAP.",
+      "missing_secret_key": "Définissez WP_SECRET_KEY avec un secret aléatoire d’au moins 32 caractères et redémarrez Warranty pour enregistrer les mots de passe ici.",
+      "invalid_environment": "Vérifiez les réglages WP_MAIL_CONFIG et WP_MAIL_MICROSOFT dans l’environnement.",
+      "cannot_decrypt": "Rétablissez le WP_SECRET_KEY d’origine ou enregistrez de nouveau les deux mots de passe.",
+      "missing_password": "Saisissez les deux mots de passe ou configurez Microsoft OAuth dans l’environnement.",
+      "invalid_password": "Un mot de passe est trop long.",
+      "password_required_for_changed_server": "Saisissez à nouveau le mot de passe de chaque serveur dont les paramètres de connexion ont changé.",
+      "invalid_settings": "Vérifiez les adresses des serveurs, les ports, l’adresse d’expéditeur et l’intervalle.",
+      "poll_failed": "La relève a échoué. Testez la connexion et vérifiez l’accès au dossier IMAP."
+    }
+  }
 }

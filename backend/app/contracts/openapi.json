@@ -1496,6 +1496,90 @@
         }
       }
     },
+    "/api/mailbox": {
+      "get": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Read Mailbox",
+        "operationId": "read_mailbox_api_mailbox_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Update Mailbox",
+        "operationId": "update_mailbox_api_mailbox_put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mailbox/test": {
+      "post": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Test Mailbox",
+        "operationId": "test_mailbox_api_mailbox_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mailbox/poll": {
+      "post": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Poll Now",
+        "operationId": "poll_now_api_mailbox_poll_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Poll Now Api Mailbox Poll Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agent/status": {
       "get": {
         "summary": "Agent Status",
@@ -2237,6 +2321,29 @@
         "type": "object",
         "title": "ChecklistStepUpdate"
       },
+      "ConnectionResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "stage",
+          "detail"
+        ],
+        "title": "ConnectionResult"
+      },
       "Coverage": {
         "type": "string",
         "enum": [
@@ -2452,9 +2559,50 @@
         "enum": [
           "upload",
           "gmail",
+          "email",
           "facturx"
         ],
         "title": "DocumentSource"
+      },
+      "Endpoint": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-zA-Z0-9.:-]+$",
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port"
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "ssl"
+            ],
+            "title": "Security"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^[^\\x00\\r\\n]+$",
+            "title": "Username"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "username"
+        ],
+        "title": "Endpoint"
       },
       "Equipment": {
         "properties": {
@@ -2929,6 +3077,109 @@
           "password"
         ],
         "title": "LoginRequest"
+      },
+      "MailConfig": {
+        "properties": {
+          "smtp": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^[^\\s@<>;,]+@[^\\s@<>;,]+$",
+            "title": "Sender"
+          },
+          "folder": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Folder",
+            "default": "INBOX"
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Interval Seconds",
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "smtp",
+          "imap",
+          "sender"
+        ],
+        "title": "MailConfig"
+      },
+      "MailView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "gmail",
+              "smtp_imap",
+              "error"
+            ],
+            "title": "Mode"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "database",
+                  "environment"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MailConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "can_save": {
+            "type": "boolean",
+            "title": "Can Save",
+            "default": false
+          },
+          "demo_mode": {
+            "type": "boolean",
+            "title": "Demo Mode",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "MailView"
       },
       "ManualProofRequest": {
         "properties": {
@@ -3876,6 +4127,22 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Settings"
+      },
+      "TestResult": {
+        "properties": {
+          "smtp": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "smtp",
+          "imap"
+        ],
+        "title": "TestResult"
       },
       "ValidationError": {
         "properties": {

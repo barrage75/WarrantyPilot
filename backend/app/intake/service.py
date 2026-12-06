@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections.abc import Iterable
 from email.message import EmailMessage
 from email.utils import getaddresses
 from typing import TYPE_CHECKING
@@ -30,20 +31,28 @@ class IntakeService:
         inbox: Inbox,
         documents: DocumentIntake,
         classifier: Classifier | None = None,
+        *,
+        demo_senders: bool = True,
+        document_source: DocumentSource = DocumentSource.GMAIL,
     ) -> None:
         self.inbox = inbox
         self.documents = documents
         self.classifier = classifier or Classifier()
+        self.demo_senders, self.document_source = demo_senders, document_source
 
     async def poll(
-        self, session: Session, *, orchestrator: Orchestrator | None = None
+        self,
+        session: Session,
+        *,
+        orchestrator: Orchestrator | None = None,
+        messages: Iterable[EmailMessage] | None = None,
     ) -> dict[str, object]:
         results: list[dict[str, object]] = []
         case_ids: set[str] = set()
         # The repository's SQLite engine starts BEGIN IMMEDIATE on first use.
         # Receipt and all domain changes commit together, serializing other pollers.
         session.connection()
-        for message in self.inbox.fetch_replies():
+        for message in self.inbox.fetch_replies() if messages is None else messages:
             raw = message.as_bytes()
             ids = message.get_all("Message-ID", [])
             message_id = str(ids[0]).strip() if len(ids) == 1 else ""
@@ -144,7 +153,7 @@ class IntakeService:
                         session,
                         name,
                         content,
-                        source=DocumentSource.GMAIL,
+                        source=self.document_source,
                         inspection=inspection,
                     )
                 )
@@ -155,7 +164,7 @@ class IntakeService:
         if len(addresses) != 1:
             return {"state": "ignored", "reason": "unknown_sender"}
         sender = addresses[0][1].casefold()
-        if sender.rpartition("@")[2] != "appelia.example":
+        if not sender or (self.demo_senders and sender.rpartition("@")[2] != "appelia.example"):
             return {"state": "ignored", "reason": "unknown_sender"}
         matches = session.execute(
             select(people.c.id).where(func.lower(people.c.email) == sender)

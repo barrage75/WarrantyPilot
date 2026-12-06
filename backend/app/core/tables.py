@@ -39,6 +39,13 @@ people = Table(
     ),
 )
 
+mail_settings = Table(
+    "mail_settings",
+    Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("config", JSON, nullable=False),
+)
+
 auth_sessions = Table(
     "auth_sessions",
     Base.metadata,

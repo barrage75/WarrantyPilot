@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Tile } from "@/components/bento/Tile";
 import { StatusDot } from "@/components/bento/StatusDot";
 import { Switch } from "@/components/ui/switch";
+import { MailboxSettings } from "@/components/MailboxSettings";
 type Settings = components["schemas"]["Settings-Input"];
 function SettingsTile({ title, hint, icon: Icon, children }: { title: string; hint: string; icon: LucideIcon; children: ReactNode }) {
  const reduced = useReducedMotion();
@@ -41,6 +42,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
 export default function Settings() {
  const { t } = useTranslation("settings"), query = useSettings(), agent = useAgentStatus(), toggle = useToggleAgent(), sse = useSseEnabled();
  return <div className="space-y-6 text-ink"><header className="space-y-3"><h1 className="text-4xl font-bold tracking-tight">{t("title")}</h1><p>{t("apiSettings")}</p></header>{query.isPending && <p>{t("common:loading")}</p>}{query.isError && <Tile><p role="alert">{t(apiErrorKey(query.error))}</p></Tile>}{query.data && <SettingsForm key={JSON.stringify(query.data)} initial={query.data}/>}
+ <MailboxSettings/>
  <div className="grid grid-cols-1 gap-4 md:grid-cols-2"><SettingsTile title={t("agent")} hint={t("agentHint")} icon={Bot}><p className="flex items-center gap-2"><StatusDot tone={agent.isError || !agent.data ? "idle" : agent.data.paused ? "waiting" : "ok"}/>{agent.isError ? t("common:unknown") : agent.data ? t(agent.data.paused ? "common:paused" : "common:running") : t("common:loading")}</p><Button disabled={!agent.data || agent.isError || toggle.isPending} onClick={() => toggle.mutate(!!agent.data?.paused, { onError: error => toast.error(t(apiErrorKey(error))) })}>{t(agent.data?.paused ? "common:resume" : "common:pause")}</Button></SettingsTile>
  <SettingsTile title={t("local")} hint={t("sseHint")} icon={Radio}><label className="flex min-h-10 items-center gap-3"><Switch checked={sse} onChange={e => setSseEnabled(e.target.checked)}/>{t("sse")}</label></SettingsTile></div></div>;
 }

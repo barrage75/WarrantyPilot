@@ -350,6 +350,8 @@ class Orchestrator:
             )
             action_channel = verdict.channel or case.channel
             policy_settings = self._load_policy_settings(session)
+            if not self.app_settings.demo_mode and action_channel.value.startswith("email"):
+                policy_settings = policy_settings.model_copy(update={"auto_send_threshold_eur": 0})
             suspicious_signal = any(
                 fact.field in {FactField.SECURITY_SUSPICIOUS.value, "suspicious"}
                 and bool(fact.value)
@@ -565,16 +567,23 @@ class Orchestrator:
                 )
                 .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
             ).first()
-            recipient = (
-                str(supplier_row.email)
-                if supplier_row is not None
-                else "warranty@revendeur-test.example"
-            )
+            if supplier_row is not None and supplier_row.email:
+                recipient = str(supplier_row.email)
+            elif self.app_settings.demo_mode:
+                recipient = "warranty@revendeur-test.example"
         elif channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
             brand = str(equipment_row.brand).casefold() if equipment_row is not None else "jabra"
-            recipient = f"support@{brand}.example"
+            recipient = (
+                f"support@{brand}.example"
+                if self.app_settings.demo_mode
+                else self.app_settings.email_manufacturer_recipients.get(brand)
+            )
         elif channel == Channel.EMAIL_LESSOR:
-            recipient = "support@locaprint-test.example"
+            recipient = (
+                "support@locaprint-test.example"
+                if self.app_settings.demo_mode
+                else self.app_settings.email_lessor_recipient
+            )
 
         if channel == Channel.BROWSER_PORTAL:
             target = str(equipment_row.serial) if equipment_row is not None else "unknown"
@@ -672,7 +681,11 @@ class Orchestrator:
                     "issue_description": (
                         str(incident_row.description) if incident_row is not None else ""
                     ),
-                    "company_name": "Appelia SAS",
+                    "company_name": (
+                        "Appelia SAS"
+                        if self.app_settings.demo_mode
+                        else self.app_settings.email_company_name
+                    ),
                     "purchase_country": "France",
                     "contract_reference": contract_reference,
                     "documents": [

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
+from pathlib import Path
 from typing import Any
 
 from app.actions.email.ledger import SentLedger
@@ -28,6 +29,10 @@ class EmailActionAdapter:
         sender: str,
         ledger: SentLedger,
         ai_disclosure: bool = True,
+        *,
+        demo_recipients: bool = True,
+        invoice_loader: Callable[[str, str], tuple[str, bytes]] | None = None,
+        disabled: str | None = None,
     ) -> None:
         if channel not in CHANNELS:
             raise ValueError("Canal e-mail requis")
@@ -35,6 +40,11 @@ class EmailActionAdapter:
         self.badge = transport.badge
         self.settings_provider, self.sender = settings_provider, sender
         self.ledger, self.ai_disclosure = ledger, ai_disclosure
+        self.demo_recipients, self.invoice_loader, self.disabled = (
+            demo_recipients,
+            invoice_loader,
+            disabled,
+        )
 
     async def execute(self, action: Action) -> ActionResult:
         try:
@@ -48,6 +58,8 @@ class EmailActionAdapter:
         )
 
     def _execute(self, action: Action) -> ActionResult:
+        if self.disabled:
+            return self._failure(action, self.disabled)
         payload = action.payload
         string_fields = (
             "language",
@@ -89,7 +101,8 @@ class EmailActionAdapter:
                 if (
                     not isinstance(address, str)
                     or not re.fullmatch(r"[^\s@<>;,]+@[^\s@<>;,]+", address)
-                    or not address.rsplit("@", 1)[1].casefold().endswith(".example")
+                    or address.rsplit("@", 1)[1].casefold().endswith(".example")
+                    != self.demo_recipients
                 ):
                     raise ValueError("recipient")
                 assert_email_allowed(address, settings)
@@ -136,6 +149,25 @@ class EmailActionAdapter:
                 return self._failure(action, "unknown_outcome_manual_check")
             sent_at = datetime.now(UTC).replace(microsecond=0)
             msg = self._render(action, recipient, cc, documents, message_id, sent_at)
+            if self.invoice_loader is not None:
+                invoices = [doc for doc in documents if doc.get("kind") == "invoice"]
+                if not invoices:
+                    return self._failure(action, "missing_invoice")
+                try:
+                    total = 0
+                    for doc in invoices:
+                        name, data = self.invoice_loader(doc["id"], doc["sha256"])
+                        total += len(data)
+                        if total > 10 * 1024 * 1024:
+                            raise ValueError("attachments too large")
+                        msg.add_attachment(
+                            data,
+                            maintype="application",
+                            subtype="pdf" if data.startswith(b"%PDF-") else "xml",
+                            filename=Path(name).name,
+                        )
+                except (KeyError, OSError, ValueError):
+                    return self._failure(action, "invoice_attachment_unavailable")
             proof = {
                 "message_id": message_id,
                 "sent_at": sent_at.isoformat(),
@@ -242,9 +274,11 @@ class EmailActionAdapter:
         if self.ai_disclosure:
             msg["X-WarrantyPilot-AI"] = "generated"
             lines.append(
-                "Prepared with AI assistance (WarrantyPilot) on behalf of Appelia"
+                "Prepared with AI assistance (WarrantyPilot) on behalf of "
+                + ("Appelia" if self.demo_recipients else company)
                 if english
-                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte d'Appelia"
+                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte "
+                + ("d'Appelia" if self.demo_recipients else f"de {company}")
             )
         msg.set_content("\n".join(lines))
         return msg
@@ -256,8 +290,22 @@ def build_email_adapters(
     sender: str,
     ledger: SentLedger,
     ai_disclosure: bool = True,
+    *,
+    demo_recipients: bool = True,
+    invoice_loader: Callable[[str, str], tuple[str, bytes]] | None = None,
+    disabled: str | None = None,
 ) -> dict[Channel, EmailActionAdapter]:
     return {
-        c: EmailActionAdapter(c, transport, settings_provider, sender, ledger, ai_disclosure)
+        c: EmailActionAdapter(
+            c,
+            transport,
+            settings_provider,
+            sender,
+            ledger,
+            ai_disclosure,
+            demo_recipients=demo_recipients,
+            invoice_loader=invoice_loader,
+            disabled=disabled,
+        )
         for c in CHANNELS
     }
