@@ -1,9 +1,8 @@
 import { screenshotPath } from "./screenshot-path";
 import { expect, test, type Page } from "@playwright/test";
-import { demoIdentities, fakeCase, loginUi, openUserMenu, resetFromUi } from "./helpers";
+import { demoIdentities, fakeCase, openUserMenu, resetFromUi } from "./helpers";
 
 test("keeps Dell details accessible, centered and within the viewport", async ({ page }) => {
- await loginUi(page);
  await resetFromUi(page);
  await openUserMenu(page);
  await page.getByRole("combobox", { name: /Langue|Language/ }).selectOption("fr");

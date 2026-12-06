@@ -5,7 +5,6 @@ import { LogOut } from "lucide-react";
 import { ApiError, localRequest } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { toast } from "sonner";
 import heroImage from "@/assets/iso/hero.webp";
 import verticalLogo from "@/assets/brand/warranty-logo-vertical.webp";
 import { clearSession, OperatorContext, sessionKey, useOperator, type SessionUser } from "./operator-state";
@@ -18,7 +17,7 @@ export function OperatorProvider({ children }: { children: ReactNode }) {
  const cache = useQueryClient();
  const { t } = useTranslation("common");
  const me = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 60000, retry: false });
- const logout = useMutation({ mutationFn: () => localRequest<void>("/auth/logout", "POST"), onSuccess: () => clearSession(cache), onError: () => toast.error(t("error")) });
+ const logout = useMutation({ mutationFn: () => localRequest<void>("/auth/logout", "POST"), onSuccess: () => clearSession(cache), onError: async () => { const { toast } = await import("sonner"); toast.error(t("error")); } });
  if (me.isPending) return <p role="status" className="p-6">{t("loading")}</p>;
  const user = me.data ?? null;
  if (!user) return <LoginScreen/>;
