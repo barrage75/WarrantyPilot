@@ -3,6 +3,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
+from datetime import date
 from pathlib import Path
 from threading import Lock
 from typing import Any, cast
@@ -43,6 +44,7 @@ from app.api.routers import (
     health,
     intake,
     journal,
+    manufacturers,
     notifications,
     overview,
     purchase_guard,
@@ -258,7 +260,8 @@ def create_app(
             application.state.services = {
                 "extractor": ExtractorRegistry(),
                 "rules_engine": DeterministicRulesEngine(
-                    today=active_settings.demo_today,
+                    today=active_settings.demo_today if active_settings.demo_mode else date.today,
+                    company_name="Appelia" if active_settings.demo_mode else None,
                     classifier=KeywordIncidentClassifier(),
                 ),
                 "rules": load_rules(DEFAULT_RULES_DIR),
@@ -339,6 +342,7 @@ def create_app(
         application.include_router(public_router, prefix="/api")
     for api_router in (
         overview.router,
+        manufacturers.router,
         intake.router,
         cases.router,
         followup.router,

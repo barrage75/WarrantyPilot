@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
 
-from app.contracts.enums import Channel, FactField, RightType, VerdictValue
+from app.contracts.enums import Channel, FactField, FactSource, RightType, VerdictValue
 from app.contracts.models import (
     Equipment,
     Fact,
@@ -13,8 +13,10 @@ from app.contracts.models import (
     RuleCheck,
     Verdict,
 )
+from app.rules.catalogue import CatalogueRule, contains, label, match_catalogue, unbranded
 from app.rules.classifier import KeywordIncidentClassifier, normalize
 from app.rules.dates import add_months
+from app.rules.recourse import SELLER_RECOURSE_EN, SELLER_RECOURSE_FR
 
 DEMO_REFERENCE_DATE = date(2026, 11, 20)
 CHECK_NAMES = (
@@ -156,41 +158,64 @@ class DeterministicRulesEngine:
 
         condition = get("condition")
         refurbished = condition is not None and fact_value(condition) == "refurbished"
-        matches = sorted(
-            [
-                r
-                for r in rules
-                if r.applies_to.brand.casefold() == equipment.brand.casefold()
-                and fnmatchcase(equipment.model.casefold(), r.applies_to.model_glob.casefold())
-                and (r.applies_to.condition != "refurbished" or refurbished)
-            ],
-            key=specificity,
+        invoice_models = [
+            f
+            for name in ("model_number", "sku")
+            for f in fields.get(name, [])
+            if f.confidence >= 0.8 and (f.document_id or f.provenance.document_id)
+        ]
+        catalog_matches, identity_conflict, recognized_brand = match_catalogue(
+            rules, equipment.brand, equipment.model, [str(f.value) for f in invoice_models]
         )
+        matches = [
+            r
+            for r in rules
+            if not isinstance(r, CatalogueRule)
+            and r.applies_to.brand.casefold() == equipment.brand.casefold()
+            and fnmatchcase(equipment.model.casefold(), r.applies_to.model_glob.casefold())
+            and (r.applies_to.condition != "refurbished" or refurbished)
+        ]
+        if not refurbished:
+            matches.extend(catalog_matches)
+        matches.sort(key=specificity)
         bases = [r for r in matches if r.right_type == RightType.MANUFACTURER_WARRANTY]
         special = [r for r in bases if r.applies_to.condition == "refurbished"]
         candidates = special or bases
         rule: Rule | None = candidates[0] if candidates else None
         proof: Fact | None = None
 
-        def finish(value: VerdictValue, reason: str, english: str) -> Verdict:
+        def finish(
+            value: VerdictValue, reason: str, english: str, *, seller_recourse: bool = False
+        ) -> Verdict:
             _guard_coverage(value, proof, rule)
             channel = rule.channel if rule else Channel.MANUAL
+            claim_url = None
+            if isinstance(rule, CatalogueRule) and value == VerdictValue.COVERED:
+                claim_url = rule.claim_url
+                if claim_url:
+                    reason += f" Demande manuelle auprès du fabricant : {claim_url}"
+                    english += f" Submit manually to the manufacturer: {claim_url}"
             return Verdict(
                 value=value,
                 channel=channel,
-                target_url=self.portal_url if channel == Channel.BROWSER_PORTAL else None,
+                target_url=self.portal_url if channel == Channel.BROWSER_PORTAL else claim_url,
                 rule_id=rule.id if rule else None,
                 rule_version=rule.version if rule else None,
                 checks=list(checks.values()),
                 evidence=evidence,
                 missing=missing,
                 possible_exclusions=possible,
-                explanation_fr=reason,
-                explanation_en=english,
+                explanation_fr=reason + (SELLER_RECOURSE_FR if seller_recourse else ""),
+                explanation_en=english + (SELLER_RECOURSE_EN if seller_recourse else ""),
             )
 
-        def verify(reason: str, english: str) -> Verdict:
-            return finish(VerdictValue.TO_VERIFY, "À vérifier : " + reason, "To verify: " + english)
+        def verify(reason: str, english: str, *, seller_recourse: bool = False) -> Verdict:
+            return finish(
+                VerdictValue.TO_VERIFY,
+                "À vérifier : " + reason,
+                "To verify: " + english,
+                seller_recourse=seller_recourse,
+            )
 
         own_rights = [r for r in rights if r.equipment_id == equipment.id]
         lease = next((r for r in matches if r.right_type == RightType.LEASE_CONTRACT), None)
@@ -205,6 +230,16 @@ class DeterministicRulesEngine:
                 "Matériel loué : contacter le bailleur.",
                 "Leased equipment: contact the lessor.",
             )
+        if recognized_brand and (truthy(get("lease_contract")) or lease_rights):
+            rule = None
+            for right in lease_rights:
+                evidence.extend(p for p in right.evidence if p not in evidence)
+            check("lease", True, "Contrat de location prouvé : contacter le bailleur")
+            return finish(
+                VerdictValue.OUT_OF_MANUFACTURER,
+                "Matériel loué : contacter manuellement le bailleur.",
+                "Leased equipment: contact the lessor manually.",
+            )
         check(
             "lease",
             False,
@@ -217,7 +252,32 @@ class DeterministicRulesEngine:
             check("suspicious_signal", False, "Signal suspect dans les documents")
             return verify("signal suspect", "suspicious document signal")
         check("suspicious_signal", True, "Aucun signal suspect")
-        ambiguous = truthy(get("equipment_ambiguous"))
+        ambiguous = truthy(get("equipment_ambiguous")) or identity_conflict
+        catalogue_rule = rule if isinstance(rule, CatalogueRule) else None
+        serial_documents = set()
+        needs_invoice_identity = False
+        if catalogue_rule:
+            model_token = catalogue_rule.applies_to.model_glob.rstrip("*")
+            for serial_fact in fields.get("serial_number", []):
+                document_id = serial_fact.document_id or serial_fact.provenance.document_id
+                if (
+                    serial_fact.confidence >= 0.8
+                    and document_id
+                    and label(str(serial_fact.value)).replace(" ", "")
+                    == label(equipment.serial).replace(" ", "")
+                ):
+                    serial_documents.add(document_id)
+            needs_invoice_identity = not contains(equipment.model, model_token)
+            linked_models = [
+                fact
+                for fact in invoice_models
+                if contains(str(fact.value), model_token)
+                and (fact.document_id or fact.provenance.document_id) in serial_documents
+            ]
+            if needs_invoice_identity:
+                ambiguous |= not linked_models
+            for linked_model in linked_models:
+                use(linked_model)
         for name, expected in (
             ("serial_number", equipment.serial),
             ("brand", equipment.brand),
@@ -225,6 +285,19 @@ class DeterministicRulesEngine:
         ):
             for fact in fields.get(name, []):
                 use(fact)
+                if catalogue_rule and name == "brand":
+                    ambiguous |= label(str(fact.value)) not in map(
+                        label, catalogue_rule.brand_aliases
+                    )
+                    continue
+                if catalogue_rule and name == "model_number":
+                    actual = unbranded(str(fact.value), catalogue_rule.brand_aliases)
+                    expected_model = unbranded(expected, catalogue_rule.brand_aliases)
+                    if actual == expected_model or (
+                        (fact.document_id or fact.provenance.document_id) in serial_documents
+                        and (contains(actual, expected_model) or contains(expected_model, actual))
+                    ):
+                        continue
                 ambiguous |= normalize(str(fact.value)).replace(" ", "") != normalize(
                     expected
                 ).replace(" ", "")
@@ -263,7 +336,15 @@ class DeterministicRulesEngine:
         check("document_conflict", True, "Aucun conflit documentaire")
         if not bases:
             check("rule_match", False, "Modèle sans règle fabricant")
-            return verify("modèle sans règle", "model without a warranty rule")
+            if recognized_brand:
+                return verify(
+                    f"{recognized_brand} identifié ; vérifier le modèle exact et les conditions",
+                    f"{recognized_brand} identified; check the exact model and terms",
+                    seller_recourse=True,
+                )
+            return verify(
+                "modèle sans règle", "model without a warranty rule", seller_recourse=True
+            )
         if rule is None:
             raise RuntimeError("Règle fabricant absente après sélection")
         check(
@@ -272,6 +353,17 @@ class DeterministicRulesEngine:
             f"{rule.id} version {rule.version}, motif {rule.applies_to.model_glob}",
         )
         proof = get("purchase_date") or get("invoice_date")
+        if catalogue_rule and (
+            proof is None
+            or proof.confidence < 0.8
+            or proof.source == FactSource.INVENTORY
+            or not (proof.document_id or proof.provenance.document_id)
+        ):
+            missing.append("purchase_date")
+            check("purchase_proof", False, "Justificatif d’achat daté non établi")
+            return verify(
+                "justificatif d’achat daté non établi", "dated purchase receipt not established"
+            )
         if proof is None or not isinstance(fact_value(proof), date):
             missing.append("purchase_date")
             check("purchase_proof", False, "Preuve d'achat datée absente ou invalide")
@@ -284,6 +376,16 @@ class DeterministicRulesEngine:
         missing.extend(
             name for name in rule.proof_required if name not in fields and name != "purchase_date"
         )
+        if (
+            catalogue_rule
+            and ("serial_number" in rule.proof_required or needs_invoice_identity)
+            and (proof.document_id or proof.provenance.document_id) not in serial_documents
+            and "serial_number" not in missing
+        ):
+            missing.append("serial_number")
+        if catalogue_rule and missing:
+            check("purchase_proof", False, "Pièces requises manquantes")
+            return verify("pièces requises manquantes", "required documentation missing")
         missing_labels = ", ".join(_fact_label(name) for name in missing)
         check(
             "purchase_proof",
@@ -292,16 +394,61 @@ class DeterministicRulesEngine:
             + (f" ; avertissement : champs absents {missing_labels}" if missing else ""),
         )
         months = rule.duration_months
+        if (
+            catalogue_rule
+            and months
+            and (documented_term := get("warranty_term_months"))
+            and fact_value(documented_term) != months
+        ):
+            return verify(
+                "durée indiquée différente du catalogue ; vérifier le contrat",
+                "documented term differs from the catalogue; check the contract",
+                seller_recourse=True,
+            )
+        if catalogue_rule and condition is not None and fact_value(condition) != "new":
+            return verify(
+                "état neuf non établi", "new product status not established", seller_recourse=True
+            )
         if not rule.duration_days and not months:
             term = get("warranty_term_months")
             duration = fact_value(term) if term else None
-            if not isinstance(duration, int) or isinstance(duration, bool) or duration <= 0:
+            if (
+                not isinstance(duration, int)
+                or isinstance(duration, bool)
+                or duration <= 0
+                or (
+                    catalogue_rule
+                    and (
+                        term is None
+                        or term.confidence < 0.8
+                        or term.source == FactSource.INVENTORY
+                        or not (term.document_id or term.provenance.document_id)
+                    )
+                )
+            ):
                 missing[:] = ["warranty_term_months"]
                 return verify("durée de garantie absente", "missing warranty duration")
             months = duration
         event = rule.start_event.value
         start_fact = get(event)
         start = fact_value(start_fact) if start_fact else None
+        if (
+            catalogue_rule
+            and event != "purchase_date"
+            and (
+                start_fact is None
+                or not isinstance(start, date)
+                or start_fact.confidence < 0.8
+                or start_fact.source == FactSource.INVENTORY
+                or not (start_fact.document_id or start_fact.provenance.document_id)
+            )
+        ):
+            missing.append(event)
+            check("start_date", False, "Date de départ contractuelle non attestée")
+            return verify(
+                "date de départ contractuelle non attestée",
+                "contractual start date not documented",
+            )
         approximated = False
         origin = _fact_label(event)
         if not isinstance(start, date):
@@ -405,8 +552,9 @@ class DeterministicRulesEngine:
         if dates is not None:
             dates["warranty_end"] = coverage_end
         categories = fields.get("incident_category", [])
-        if not categories and self.classifier:
-            categories = [self.classifier.to_fact(incident)]
+        classifier = self.classifier or (KeywordIncidentClassifier() if catalogue_rule else None)
+        if classifier and (not categories or catalogue_rule):
+            categories = [*categories, classifier.to_fact(incident)]
         certain: list[str] = []
         for fact in categories:
             use(fact)
@@ -446,10 +594,28 @@ class DeterministicRulesEngine:
             )
         near = approximated and abs((today - end).days) < 30
         if today > end and not near:
+            if catalogue_rule and (
+                truthy(get("service_contract"))
+                or any(r.right_type == RightType.EXTENSION for r in own_rights)
+            ):
+                return verify(
+                    "garantie standard expirée ; vérifier le contrat d’extension",
+                    "standard warranty expired; check the extension contract",
+                    seller_recourse=True,
+                )
             return finish(
                 VerdictValue.NOT_COVERED,
                 f"Non couvert : garantie expirée le {end:%d/%m/%Y}.",
                 f"Not covered: warranty expired on {end:%d/%m/%Y}.",
+                seller_recourse=True,
+            )
+        if catalogue_rule and (
+            near
+            or not categories
+            or any(fact_value(fact) != "defect" or fact.confidence < 0.8 for fact in categories)
+        ):
+            return verify(
+                "nature de la panne ou dates à confirmer", "failure type or dates need confirmation"
             )
         low_confidence_date = any(
             f.confidence < 0.8
@@ -461,13 +627,15 @@ class DeterministicRulesEngine:
             if near or possible or low_confidence_date
             else VerdictValue.COVERED
         )
-        label = "Probablement couvert" if value == VerdictValue.LIKELY_COVERED else "Couvert"
+        verdict_label = (
+            "Probablement couvert" if value == VerdictValue.LIKELY_COVERED else "Couvert"
+        )
         english = "Likely covered" if value == VerdictValue.LIKELY_COVERED else "Covered"
         page_reference = _page_reference(proof.provenance.page)
         return finish(
             value,
-            f"{label} : {equipment.model}, {duration_label}, acheté le {purchase:%d/%m/%Y}, "
-            f"facture{page_reference} (jusqu'au {end:%d/%m/%Y}).",
+            f"{verdict_label} : {equipment.model}, {duration_label}, "
+            f"acheté le {purchase:%d/%m/%Y}, facture{page_reference} (jusqu'au {end:%d/%m/%Y}).",
             f"{english}: {equipment.model}, {duration_english}, bought {purchase:%d/%m/%Y}, "
             f"invoice{page_reference} (until {end:%d/%m/%Y}).",
         )

@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: brother
+  brand: "Brother"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["HL-L","DCP-L","MFC-L"]
+  products:
+    - {name: "HL-L5210DW / HL-L5210DN / HL-L5000D", months: 24, source_url: "https://www.brother.fr/-/media/pdf/fr/garanties/plaquette_garantie_commerciale_2025-26.pdf?rev=8ca784da81804c97b0c2f5cc5b1c7e37", match: ["HL-L5210DW","HL-L5210DN","HL-L5000D"]}
+    - {name: "DCP-L5510DW / MFC-L5710DN / MFC-L5710DW", months: 24, source_url: "https://www.brother.fr/-/media/pdf/fr/garanties/plaquette_garantie_commerciale_2025-26.pdf?rev=8ca784da81804c97b0c2f5cc5b1c7e37", match: ["DCP-L5510DW","MFC-L5710DN","MFC-L5710DW"]}
+  proof: {fields: ["purchase_date"], source_url: "https://www.brother.fr/services-et-supports/informations-sur-garanties/conditions-de-garantie"}
+  exclusions: {fields: ["accidental_damage","liquid_damage","misuse"], source_url: "https://www.brother.fr/services-et-supports/informations-sur-garanties/conditions-de-garantie"}
+  extensions:
+    - {value: "Garantie+ Brother", source_url: "https://www.brother.fr/consommables/extensions-garantie-plus/conditions-generales-de-vente-garantie-plus"}
+  portal: {value: "https://www.brother.fr/contactez-nous/assistance-technique", source_url: "https://www.brother.fr/contactez-nous/assistance-technique"}
+  form: null
+  email: null
+  phone: {value: "01 49 90 60 90", source_url: "https://www.brother.fr/contactez-nous/assistance-technique"}

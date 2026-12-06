@@ -1,0 +1,18 @@
+rules: []
+catalogue:
+  id: logitech
+  brand: "Logitech"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["Logi"]
+  families: ["MX Master","Logitech Rally","Logitech MeetUp"]
+  products:
+    - {name: "MX Master 3S for Business", months: 24, source_url: "https://www.logitech.com/content/dam/logitech/fr/business/pdf/mx-master-3s-business-wireless-mouse.pdf", match: ["MX Master 3S for Business","MX Master 3S Business"]}
+  proof: {fields: ["purchase_date"], source_url: "https://support.logi.com/hc/fr/articles/360023194174-Questions-fr%C3%A9quentes-relatives-%C3%A0-la-garantie-des-produits-Logitech-r%C3%A9gion-Europe-Moyen-Orient-et-Afrique"}
+  exclusions: {fields: ["accidental_damage","misuse","third_party_repair"], source_url: "https://www.logitech.com/fr-fr/tos/limited-hardware-warranty"}
+  extensions:
+    - {value: "Logitech Select / Extended Warranty", source_url: "https://www.logitech.com/fr-fr/business/services-and-software.html"}
+  portal: {value: "https://support.logi.com/hc/fr", source_url: "https://support.logi.com/hc/fr"}
+  form: null
+  email: null
+  phone: null

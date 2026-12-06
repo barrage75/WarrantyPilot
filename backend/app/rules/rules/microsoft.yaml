@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: microsoft
+  brand: "Microsoft"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["Microsoft Surface"]
+  families: ["Surface Pro","Surface Laptop","Surface Go","Surface Studio"]
+  products:
+    - {name: "Surface Laptop (13″, Intel, Business)", months: 12, source_url: "https://learn.microsoft.com/en-us/surface/tech-specs/surface-laptop-13inch-1stedition-intel", match: ["Surface Laptop 13 Intel for Business","Surface Laptop 13 Intel pour les entreprises"]}
+    - {name: "Surface Pro / Laptop / Go / Studio", months: 12, source_url: "https://learn.microsoft.com/fr-fr/surface/surface-service-options", match: [], qualifier: minimum}
+  proof: {fields: ["purchase_date"], source_url: "https://support.microsoft.com/fr-fr/surface/update-your-surface-warranty-with-your-proof-of-purchase"}
+  exclusions: {fields: ["accidental_damage"], source_url: "https://learn.microsoft.com/fr-fr/surface/surface-service-options"}
+  extensions:
+    - {value: "Microsoft Protection Plans", source_url: "https://support.microsoft.com/fr-fr/surface/hardware-warranty/warranty-and-protection-plan-terms-conditions"}
+  portal: {value: "https://admin.microsoft.com/", source_url: "https://learn.microsoft.com/fr-fr/surface/surface-support-portal"}
+  form: null
+  email: null
+  phone: null

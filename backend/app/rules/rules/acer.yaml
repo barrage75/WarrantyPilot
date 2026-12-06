@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: acer
+  brand: "Acer"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["TravelMate","Veriton"]
+  products:
+    - {name: "TravelMate (notebooks)", months: 24, source_url: "https://www.acer.com/fr-fr/support/warranty/standard-warranty", match: ["TravelMate*"]}
+    - {name: "Veriton 6 / 8", months: 36, source_url: "https://www.acer.com/fr-fr/support/warranty/standard-warranty", match: []}
+  proof: {fields: ["purchase_date"], source_url: "https://images.acer.com/is/content/acer/WY_Acer_NB_EMEA_NC.20811.0CR_v2pdf"}
+  exclusions: {fields: ["accidental_damage","liquid_damage","misuse","third_party_repair"], source_url: "https://images.acer.com/is/content/acer/WY_Acer_NB_EMEA_NC.20811.0CR_v2pdf"}
+  extensions:
+    - {value: "Acer Care Plus", source_url: "https://www.acer.com/fr-fr/support/warranty/acer-care-plus"}
+  portal: {value: "https://www.acer.com/fr-fr/support/contact-acer/service-contact", source_url: "https://www.acer.com/fr-fr/support/contact-acer/service-contact"}
+  form: null
+  email: null
+  phone: {value: "01 72 02 00 50", source_url: "https://www.acer.com/fr-fr/support/contact-acer/service-contact"}
