@@ -30,13 +30,14 @@ from app.contracts.models import Settings
 from app.core.db import create_schema, make_engine, make_session_factory
 from app.core.settings import DEV_MAIL_SECRET_KEY
 from app.core.settings_store import write_settings
-from app.core.tables import cases, documents, events, mail_settings, people, suppliers
+from app.core.tables import accounts, cases, documents, events, mail_settings, people, suppliers
 from app.intake.documents import DocumentIntake
 from app.intake.service import IntakeService
 from app.intake.transports import MaildirInbox
 from tests.auth_helpers import SAMY_ID, login
 from tests.integration.intake.test_evidence_linking import add_supplier, invoice, seed_device
 from tests.integration.intake.test_intake import mail
+from tests.integration.test_production_accounts import setup_body
 
 USERNAME = "company"
 PASSWORD = "local-test-mail-password"
@@ -204,35 +205,47 @@ def servers(tls: ssl.SSLContext, request: pytest.FixtureRequest) -> Generator:
 
 def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -> None:
     smtp, imap, config = servers
+    config = {**config, "sender": ""}
     monkeypatch.setenv("WP_INTAKE_DOCUMENTS", str(tmp_path / "documents"))
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
-    settings = app_settings.model_copy(
-        update={
-            "demo_mode": False,
+    setup_key = "test-only-workspace-key-for-mailboxes-1234"
+    settings = app_settings.model_validate(
+        {
+            **app_settings.model_dump(),
+            "mode": "production",
+            "email_sender": "unused@not-the-workspace.fr",
+            "setup_key": setup_key,
+            "journal_anchor_key": setup_key,
+            "cors_origins": ["https://testserver"],
             "secret_key": SecretStr("test-only-random-key-for-mailboxes-1234"),
         }
     )
     engine = make_engine(f"sqlite:///{tmp_path / 'mail.db'}")
     sessions = make_session_factory(engine)
     application = create_app(settings, engine, sessions)
-    with TestClient(application) as api:
+    with TestClient(application, base_url="https://testserver") as api:
+        assert api.get("/api/mailbox").status_code == 401
+        setup = api.post(
+            "/api/auth/workspace",
+            json=setup_body(
+                setup_key,
+                company_name="Studio Company",
+                email_domain="company.fr",
+                email="mailbox@company.fr",
+            ),
+        )
+        assert setup.status_code == 201, setup.text
+        admin_id = setup.json()["person_id"]
         with sessions.begin() as session:
-            session.execute(
-                people.insert().values(
-                    id=str(SAMY_ID),
-                    name="Admin",
-                    access_role="admin",
-                )
-            )
             device, employee = seed_device(session)
             add_supplier(session, [device])
-            session.execute(update(suppliers).values(email="claims@vendor.test"))
+            session.execute(update(suppliers).values(email="claims@vendor.fr"))
             session.execute(
                 update(people)
                 .where(people.c.id == str(employee.id))
                 .values(
                     name="Paul Martin",
-                    email="employee@company.test",
+                    email="employee@company.fr",
                     access_role="operator",
                 )
             )
@@ -240,19 +253,26 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
                 people.insert().values(
                     id=str(uuid4()),
                     name="External",
-                    email="external@elsewhere.test",
+                    email="external@elsewhere.fr",
                     access_role="operator",
+                )
+            )
+            session.execute(
+                accounts.insert().values(
+                    person_id=str(employee.id),
+                    email="employee@company.fr",
+                    password_hash="unused",
+                    active=True,
                 )
             )
             write_settings(
                 session,
                 Settings(
-                    email_allowlist=["claims@vendor.test"],
+                    email_allowlist=["claims@vendor.fr"],
                     auto_send_threshold_eur="500",
                 ),
             )
 
-        assert api.get("/api/mailbox").status_code == 401
         login(api, role="operator", person_id=str(employee.id))
         for method, path in [
             ("GET", "/api/mailbox"),
@@ -261,12 +281,17 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
             ("POST", "/api/mailbox/poll"),
         ]:
             assert api.request(method, path, json=config).status_code == 403
-        login(api, person_id=SAMY_ID)
+        login(api, person_id=admin_id)
+        assert (
+            api.put("/api/mailbox", json={**config, "sender": "external@vendor.fr"}).status_code
+            == 422
+        )
         result = api.put("/api/mailbox", json=config)
         assert result.status_code == 200, result.text
+        assert result.json()["config"]["sender"] == "mailbox@company.fr"
         login(api, role="operator", person_id=str(employee.id))
         assert api.post("/api/intake/poll").status_code == 403
-        login(api, person_id=SAMY_ID)
+        login(api, person_id=admin_id)
         assert "password" not in result.text and PASSWORD not in api.get("/api/mailbox").text
         with sessions() as session:
             assert PASSWORD not in str(session.scalar(select(mail_settings.c.config)))
@@ -291,12 +316,12 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         assert "235" in tested["smtp"]["detail"] and tested["imap"]["ok"] is True
         assert smtp.messages == []
 
-        content = invoice()
-        failure = mail(f"Mon casque {device.serial} est en panne.", sender="employee@company.test")
-        bill = mail("Facture jointe", sender="vendor@vendor.test")
+        content = invoice().replace(b"Appelia", b"Studio Company")
+        failure = mail(f"Mon casque {device.serial} est en panne.", sender="employee@company.fr")
+        bill = mail("Facture jointe", sender="vendor@vendor.fr")
         bill.add_attachment(content, maintype="application", subtype="xml", filename="facture.xml")
         for uid, message in enumerate((bill, failure), start=1):
-            message.replace_header("Message-ID", f"<test-{uid}@company.test>")
+            message.replace_header("Message-ID", f"<test-{uid}@company.fr>")
             imap.messages[str(uid).encode()] = message.as_bytes()
         received = api.post("/api/mailbox/poll")
         assert received.status_code == 200, received.text
@@ -312,7 +337,8 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         assert api.post(f"/api/cases/{case_id}/validate", json={}).status_code == 409
         assert len(smtp.messages) == 1
         sent = smtp.messages[0]
-        assert sent["From"] == config["sender"]
+        assert sent["From"] == "mailbox@company.fr"
+        assert "Studio Company" in sent.get_body().get_content()
         assert sent["X-WarrantyPilot-AI"] == "generated"
         (attachment,) = sent.iter_attachments()
         assert attachment.get_filename() == "facture.xml"
@@ -320,8 +346,8 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
 
         reply = mail(
             "<p>Votre demande est <b>acceptée</b>.</p><script>refusée</script>",
-            sender="support@vendor.test",
-            message_id="<test-3@company.test>",
+            sender="support@vendor.fr",
+            message_id="<test-3@company.fr>",
         )
         reply.replace_header("Content-Type", "text/html; charset=utf-8")
         reply["In-Reply-To"] = str(sent["Message-ID"])
@@ -334,30 +360,30 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         imap.messages[b"6"] = reply.as_bytes()
         forged = mail(
             "Votre demande est refusée.",
-            sender="claims@attacker.test",
-            message_id="<forged-reply@attacker.test>",
+            sender="claims@attacker.fr",
+            message_id="<forged-reply@attacker.fr>",
         )
         forged["In-Reply-To"] = str(sent["Message-ID"])
         imap.messages[b"3"] = forged.as_bytes()
         spoofed = mail(
             "Mon casque est en panne.",
-            sender="employee@company.test",
-            message_id="<spoofed@company.test>",
+            sender="employee@company.fr",
+            message_id="<spoofed@company.fr>",
         )
-        spoofed["Authentication-Results"] = "mx.company.test; spf=pass; dmarc=fail"
+        spoofed["Authentication-Results"] = "mx.company.fr; spf=pass; dmarc=fail"
         imap.messages[b"4"] = spoofed.as_bytes()
         malformed = mail(
             "Certainement refusée.",
-            sender="support@vendor.test",
-            message_id="<bad-charset@vendor.test>",
+            sender="support@vendor.fr",
+            message_id="<bad-charset@vendor.fr>",
         )
         malformed["In-Reply-To"] = str(sent["Message-ID"])
         malformed.replace_header("Content-Type", "text/plain; charset=no-such-charset")
         imap.messages[b"5"] = malformed.as_bytes()
         external = mail(
             "Mon casque est en panne.",
-            sender="external@elsewhere.test",
-            message_id="<external@elsewhere.test>",
+            sender="external@elsewhere.fr",
+            message_id="<external@elsewhere.fr>",
         )
         imap.messages[b"9"] = external.as_bytes()
         with monkeypatch.context() as patch:

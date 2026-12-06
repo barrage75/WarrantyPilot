@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/manufacturers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalogue */
+        get: operations["catalogue_api_manufacturers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -1071,6 +1088,16 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** Contact */
+        Contact: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Value */
+            value: string;
+        };
         /**
          * Coverage
          * @enum {string}
@@ -1338,7 +1365,10 @@ export interface components {
         MailConfig: {
             smtp: components["schemas"]["Endpoint"];
             imap: components["schemas"]["Endpoint"];
-            /** Sender */
+            /**
+             * Sender
+             * @default
+             */
             sender: string;
             /**
              * Folder
@@ -1399,6 +1429,40 @@ export interface components {
             /** Person Id */
             person_id?: string | null;
         };
+        /** Manufacturer */
+        Manufacturer: {
+            /** Id */
+            id: string;
+            /** Brand */
+            brand: string;
+            /** Version */
+            version: string;
+            /**
+             * Consulted On
+             * Format: date
+             */
+            consulted_on: string;
+            /** Aliases */
+            aliases: string[];
+            /** Families */
+            families: string[];
+            /** Products */
+            products: components["schemas"]["Product"][];
+            /**
+             * Start Event
+             * @default purchase_date
+             * @enum {string}
+             */
+            start_event: "purchase_date" | "ship_date";
+            proof: components["schemas"]["Terms"] | null;
+            exclusions: components["schemas"]["Terms"] | null;
+            /** Extensions */
+            extensions: components["schemas"]["Contact"][];
+            portal: components["schemas"]["Contact"] | null;
+            form: components["schemas"]["Contact"] | null;
+            email: components["schemas"]["Contact"] | null;
+            phone: components["schemas"]["Contact"] | null;
+        };
         /** Notification */
         Notification: {
             /** Id */
@@ -1458,6 +1522,22 @@ export interface components {
          * @enum {string}
          */
         PolicyOutcome: "auto_send" | "needs_validation" | "blocked";
+        /** Product */
+        Product: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Name */
+            name: string;
+            /** Months */
+            months: number | null;
+            /** Qualifier */
+            qualifier?: ("model_dependent" | "lifetime" | "on_label" | "minimum" | "confirm_france") | null;
+            /** Match */
+            match: string[];
+        };
         /** Provenance */
         Provenance: {
             /**
@@ -1660,6 +1740,8 @@ export interface components {
             role: "admin" | "operator";
             /** Expires At */
             expires_at?: string | null;
+            /** Workspace */
+            workspace?: string | null;
         };
         /** Settings */
         "Settings-Input": {
@@ -1712,6 +1794,16 @@ export interface components {
             email_allowlist?: string[];
             /** Browser Allowed Origins */
             browser_allowed_origins?: string[];
+        };
+        /** Terms */
+        Terms: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Fields */
+            fields: string[];
         };
         /** TestResult */
         TestResult: {
@@ -1919,6 +2011,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalogue_api_manufacturers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Manufacturer"][];
                 };
             };
         };

@@ -13,6 +13,7 @@ import { Tile } from "@/components/bento/Tile";
 import { StatusDot } from "@/components/bento/StatusDot";
 import { Switch } from "@/components/ui/switch";
 import { MailboxSettings } from "@/components/MailboxSettings";
+import { useOperator } from "@/operator-state";
 type Settings = components["schemas"]["Settings-Input"];
 function SettingsTile({ title, hint, icon: Icon, children }: { title: string; hint: string; icon: LucideIcon; children: ReactNode }) {
  const reduced = useReducedMotion();
@@ -29,14 +30,15 @@ function ListEditor({ kind, values, change }: { kind: "emails" | "origins"; valu
 }
 function SettingsForm({ initial }: { initial: Settings }) {
  const { t } = useTranslation("settings");
+ const production = !!useOperator().user?.workspace;
  const [draft, setDraft] = useState(initial), [threshold, setThreshold] = useState(String(initial.auto_send_threshold_eur ?? "0"));
  const update = useUpdateSettings();
  const flagGroups = Object.entries(draft.feature_flags ?? {}).reduce<Record<string, [string, boolean][]>>((groups, entry) => { const priority = entry[0].match(/(?:^|[_ .-])(P[1-3])(?:$|[_ .-])/i)?.[1].toUpperCase() ?? "other"; (groups[priority] ??= []).push(entry); return groups; }, {});
  const validThreshold = /^(?:\d+)(?:\.\d{1,2})?$/.test(threshold) && Number.isFinite(Number(threshold));
  return <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (validThreshold) update.mutate({ ...draft, auto_send_threshold_eur: threshold }, { onSuccess: () => toast.success(t("saved")), onError: error => toast.error(t(apiErrorKey(error))) }); }}><div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2"><div className="min-w-0 space-y-4">
- <SettingsTile title={t("thresholdTitle")} hint={t("thresholdHint")} icon={Coins}><label className="block text-sm font-medium" htmlFor="auto-threshold">{t("threshold")}</label><Input id="auto-threshold" inputMode="decimal" value={threshold} onChange={e => setThreshold(e.target.value)} aria-invalid={!validThreshold} aria-describedby={!validThreshold ? "invalid-threshold" : undefined}/>{!validThreshold && <p id="invalid-threshold" className="text-sm text-bad">{t("invalid.threshold")}</p>}</SettingsTile>
+ {production ? <SettingsTile title={t("workspace:integrationsTitle")} hint={t("workspace:integrations")} icon={Globe}><p className="text-sm font-medium">{t("workspace:productionApproval")}</p></SettingsTile> : <SettingsTile title={t("thresholdTitle")} hint={t("thresholdHint")} icon={Coins}><label className="block text-sm font-medium" htmlFor="auto-threshold">{t("threshold")}</label><Input id="auto-threshold" inputMode="decimal" value={threshold} onChange={e => setThreshold(e.target.value)} aria-invalid={!validThreshold} aria-describedby={!validThreshold ? "invalid-threshold" : undefined}/>{!validThreshold && <p id="invalid-threshold" className="text-sm text-bad">{t("invalid.threshold")}</p>}</SettingsTile>}
  {Object.keys(flagGroups).length > 0 && <SettingsTile title={t("flags")} hint={t("flagsHint")} icon={SlidersHorizontal}><fieldset className="space-y-4"><legend className="sr-only">{t("flags")}</legend>{Object.entries(flagGroups).sort().map(([group, entries]) => <div key={group}><h3 className="mb-2 font-medium">{group === "other" ? t("other") : t("priority", { priority: group })}</h3>{entries.map(([name, enabled]) => <label className="mb-2 flex min-h-10 items-center gap-3 [overflow-wrap:anywhere]" key={name}><Switch checked={enabled} onChange={e => setDraft({ ...draft, feature_flags: { ...draft.feature_flags, [name]: e.target.checked } })}/>{name}</label>)}</div>)}</fieldset></SettingsTile>}
- </div><div className="min-w-0 space-y-4"><ListEditor kind="emails" values={draft.email_allowlist ?? []} change={value => setDraft({ ...draft, email_allowlist: value })}/><ListEditor kind="origins" values={draft.browser_allowed_origins ?? []} change={value => setDraft({ ...draft, browser_allowed_origins: value })}/></div></div>
+ </div><div className="min-w-0 space-y-4"><ListEditor kind="emails" values={draft.email_allowlist ?? []} change={value => setDraft({ ...draft, email_allowlist: value })}/>{!production && <ListEditor kind="origins" values={draft.browser_allowed_origins ?? []} change={value => setDraft({ ...draft, browser_allowed_origins: value })}/>}</div></div>
  <div className="flex flex-wrap items-center gap-4">{update.isError && <p role="alert" className="w-full text-bad">{t(apiErrorKey(update.error))}</p>}<Button disabled={update.isPending || !validThreshold}>{t("common:save")}</Button>{update.isPending && <p role="status">{t("saving")}</p>}</div></form>;
 }
 export default function Settings() {

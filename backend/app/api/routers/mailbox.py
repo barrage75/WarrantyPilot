@@ -115,9 +115,7 @@ async def poll_mailbox(application: FastAPI, runtime: MailRuntime) -> dict[str, 
                 ]
                 intake = IntakeService(
                     mail,
-                    intake_documents(),
-                    demo_senders=runtime.settings.demo_mode,
-                    sender_domain=mail.config.sender.rpartition("@")[2],
+                    intake_documents(production=runtime.settings.is_production),
                     document_source=DocumentSource.EMAIL,
                 )
                 orchestrator = await asyncio.to_thread(orchestrator_for, application)

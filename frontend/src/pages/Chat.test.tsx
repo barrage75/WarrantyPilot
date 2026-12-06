@@ -16,6 +16,11 @@ beforeEach(async () => {
   if (call.method === "POST" && call.path === "/api/chat/conversations/c1/messages") {
    if (failSend) return Response.json({ detail: "down" }, { status: 503 });
    sends += 1; const human = { id: "h" + sends, role: "human", text: (call.body as { text: string }).text };
+   if (human.text.includes("Evolve2 65")) {
+    const question = "Quel est le numéro de série de l’équipement concerné ?";
+    const answer = { id: "serial", role: "assistant", text: question, textKey: "serialQuestion" };
+    return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: null, clarifying_questions: [question] });
+   }
    if (sends === 1) { const answer = { id: "a1", role: "assistant", text: "Plusieurs équipements correspondent." }; return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: null, clarifying_questions: ["Quel équipement est concerné parmi Jabra Engage 55, Dell Latitude 5440 ?"], questions: [] }); }
    const answer = { id: "a2", role: "assistant", text: "J'ai identifié Dell Latitude 5440 et créé le dossier de garantie.", textKey: "identifiedCreated", textParams: { equipment: "Dell Latitude 5440" } }; return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: caseId, identified_equipment: "Dell Latitude 5440", questions: [] });
   }
@@ -79,4 +84,14 @@ it("shows chat API errors and retains the input for retry", async () => {
  await userEvent.type(screen.getByLabelText("Décrivez votre panne"), "Panne"); await userEvent.click(screen.getByRole("button", { name: "Envoyer" }));
  expect(await screen.findByRole("alert")).toHaveTextContent("API indisponible");
  expect(screen.getByLabelText("Décrivez votre panne")).toHaveValue("Panne");
+});
+it("renders serial clarification in English in both the conversation and the clarification panel", async () => {
+ await i18n.changeLanguage("en"); renderWithApi(<Chat/>);
+ await screen.findByRole("note");
+ await userEvent.type(screen.getByLabelText("Describe the fault"), "Jabra Evolve2 65");
+ await userEvent.click(screen.getByRole("button", { name: "Send" }));
+ const question = "What is the serial number of the affected equipment?";
+ expect(await screen.findByRole("listitem")).toHaveTextContent(question);
+ expect(screen.getByRole("log")).toHaveTextContent(question);
+ expect(screen.queryByText(/Quel est le numéro/)).not.toBeInTheDocument();
 });

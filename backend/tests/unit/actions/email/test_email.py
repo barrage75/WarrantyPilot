@@ -73,7 +73,7 @@ def adapter(transport: Transport, path: Path, **kwargs: Any) -> EmailActionAdapt
 
 def test_lease_email_attaches_contract_without_invoice(tmp_path: Path) -> None:
     transport = Transport()
-    recipient = "leasing@vendor.test"
+    recipient = "leasing@vendor.fr"
     contract = b"%PDF-test contract"
 
     def load(document_id: str, sha: str, kind: str) -> tuple[str, bytes]:
@@ -86,7 +86,7 @@ def test_lease_email_attaches_contract_without_invoice(tmp_path: Path) -> None:
         lambda: Settings(email_allowlist=[recipient]),
         "warranty@company.test",
         JsonlSentLedger(tmp_path / "sent.jsonl"),
-        demo_recipients=False,
+        recipient_policy="production",
         attachment_loader=load,
     )
     claim = action(to=recipient, contract_reference="LEASE-123").model_copy(

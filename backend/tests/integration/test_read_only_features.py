@@ -31,12 +31,43 @@ def client(db_engine, app_settings):
 
 
 @pytest.mark.parametrize(
-    "path", ["equipment/overview", "reports/savings", "reports/savings.csv", "notifications"]
+    "path",
+    [
+        "equipment/overview",
+        "reports/savings",
+        "reports/savings.csv",
+        "notifications",
+        "manufacturers",
+    ],
 )
 def test_read_endpoints_require_session(client, path):
     assert client.get(f"/api/{path}").status_code == 401
     login(client, role="operator", person_id=SAMY_ID)
     assert client.get(f"/api/{path}").status_code == 200
+
+
+def test_manufacturers_are_read_only_and_report_missing_sources(client):
+    login(client, role="operator", person_id=SAMY_ID)
+    catalogue = {item["id"]: item for item in client.get("/api/manufacturers").json()}
+    assert {
+        "hp",
+        "lenovo",
+        "apple",
+        "microsoft",
+        "samsung",
+        "logitech",
+        "poly",
+        "brother",
+        "epson",
+        "meraki",
+        "asus",
+        "acer",
+        "canon",
+    } <= catalogue.keys()
+    assert catalogue["samsung"]["consulted_on"] == "2026-12-06"
+    assert catalogue["samsung"]["email"]["value"] == "svc.pro@samsung.com"
+    assert catalogue["hp"]["email"] is None
+    assert client.post("/api/manufacturers", json={}).status_code == 405
 
 
 def test_empty_database(client):

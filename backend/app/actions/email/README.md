@@ -5,9 +5,9 @@ Boîte e-mail**, un administrateur peut configurer deux connexions chiffrées
 (STARTTLS ou SSL/TLS), tester séparément leur authentification et leur accès au
 dossier IMAP, puis lancer une relève. Le test ne transmet aucun e-mail.
 
-Pour une utilisation réelle, configurez `WP_DEMO_MODE=false`, un
-`WP_SECRET_KEY` aléatoire d'au moins 32 caractères et un mot de passe
-`WP_DEMO_PASSWORD` fort. Utilisez HTTPS hors développement. La clé publique
+Pour une utilisation réelle, configurez `WP_MODE=production`, un
+`WP_SECRET_KEY` aléatoire d'au moins 32 caractères et l'espace entreprise.
+Utilisez HTTPS hors développement. La clé publique
 par défaut est admise uniquement pour la démo en développement. Changer la clé
 nécessite de saisir de nouveau les deux mots de passe enregistrés.
 
@@ -15,7 +15,9 @@ Configurez l'expéditeur autorisé par le serveur, les adresses réelles des
 fournisseurs liés aux équipements et la liste blanche d'e-mails. Pour les
 canaux fabricant et bailleur, configurez respectivement
 `WP_EMAIL_MANUFACTURER_RECIPIENTS` (objet JSON, clés de marque minuscules) et
-`WP_EMAIL_LESSOR_RECIPIENT`. `WP_EMAIL_COMPANY_NAME` personnalise la signature.
+`WP_EMAIL_LESSOR_RECIPIENT`. En mode `WP_MODE=production`, la signature provient
+de l'espace entreprise. Son adresse de contact est l'expéditeur par défaut ;
+une adresse SMTP explicitement configurée doit appartenir au même domaine.
 L'opérateur doit valider chaque envoi réel. Les factures liées (ou les contrats
 liés pour le bailleur) sont jointes
 seulement si les fichiers sont disponibles, non mis en quarantaine et conformes
@@ -53,7 +55,7 @@ messages sont marqués après enregistrement durable : mot-clé
 sont alors relevés). Le journal existant dédoublonne par `Message-ID`.
 Une réponse doit référencer un envoi et provenir du domaine de son destinataire.
 Hors démo, un signalement doit provenir de l'adresse enregistrée d'un employé du
-domaine de l'expéditeur configuré (pour Gmail API : `WP_EMAIL_SENDER`). Un
+domaine de l'espace entreprise. Un
 échec SPF, DKIM ou DMARC dans `Authentication-Results` entraîne un rejet.
 Ces contrôles ne prouvent pas l'identité : configurez le serveur de réception
 pour vérifier ces protocoles et supprimer les en-têtes d'authentification

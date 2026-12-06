@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, insert, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.actions.browser.errors import PortalErrorCode
 from app.actions.browser.settings import BrowserSettings
 from app.contracts.enums import (
     ActionResultStatus,
@@ -73,7 +74,8 @@ from app.core.tables import (
 from app.core.tables import (
     settings as settings_table,
 )
-from app.core.warranty import evaluate_equipment
+from app.core.warranty import evaluate_equipment, scoped_rules_engine
+from app.core.workspace import DEMO_DOMAIN, DEMO_LEGAL_NAME, company_identity
 
 
 def _case_number_from_proof(proof: str | None) -> str | None:
@@ -307,13 +309,22 @@ class Orchestrator:
 
             if case.verdict is None:
                 verdict = self._evaluate_verdict(
-                    self.rules_engine,
+                    scoped_rules_engine(self.rules_engine, session, self.app_settings),
                     equipment_model,
                     case_facts,
                     incident_model,
                     self.rules,
                     case_rights,
                 )
+                if self.app_settings.is_production:
+                    channel = verdict.channel or case.channel
+                    if not (
+                        channel in self.action_adapters
+                        and self._email_recipient(session, case, channel) is not None
+                    ):
+                        verdict = verdict.model_copy(
+                            update={"channel": Channel.MANUAL, "target_url": None}
+                        )
                 self._record_step(
                     session,
                     case.id,
@@ -350,7 +361,7 @@ class Orchestrator:
             )
             action_channel = verdict.channel or case.channel
             policy_settings = self._load_policy_settings(session)
-            if not self.app_settings.demo_mode and action_channel.value.startswith("email"):
+            if self.app_settings.is_production and action_channel.value.startswith("email"):
                 policy_settings = policy_settings.model_copy(update={"auto_send_threshold_eur": 0})
             suspicious_signal = any(
                 fact.field in {FactField.SECURITY_SUSPICIOUS.value, "suspicious"}
@@ -370,6 +381,8 @@ class Orchestrator:
                 suspicious_signal=suspicious_signal,
                 purchase_proof_llm_only=purchase_proof_is_llm_only(case_facts),
             )
+            if self.app_settings.is_production and policy.outcome == PolicyOutcome.AUTO_SEND:
+                policy = policy.model_copy(update={"outcome": PolicyOutcome.NEEDS_VALIDATION})
             self._record_step(
                 session,
                 case.id,
@@ -509,6 +522,43 @@ class Orchestrator:
 
         return case, action, adapter
 
+    def _email_recipient(self, session: Session, case: Case, channel: Channel) -> str | None:
+        production = self.app_settings.is_production
+        if channel == Channel.EMAIL_RESELLER:
+            email = (
+                session.execute(
+                    select(suppliers.c.email)
+                    .join(equipment_suppliers, equipment_suppliers.c.supplier_id == suppliers.c.id)
+                    .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
+                )
+                .scalars()
+                .first()
+            )
+            if not production:
+                return str(email) if email else "warranty@revendeur-test.example"
+        elif channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
+            brand = session.scalar(
+                select(equipment_table.c.brand).where(
+                    equipment_table.c.id == str(case.equipment_id)
+                )
+            )
+            brand = str(brand).casefold() if brand else "jabra"
+            if not production:
+                return f"support@{brand}.example"
+            email = self.app_settings.email_manufacturer_recipients.get(brand)
+        elif channel == Channel.EMAIL_LESSOR:
+            if not production:
+                return "support@locaprint-test.example"
+            email = self.app_settings.email_lessor_recipient
+        else:
+            return None
+        if not email:
+            return None
+        address = str(email)
+        if address.casefold().endswith((".example", ".test", ".invalid")):
+            return None
+        return address
+
     def _prepare_action(
         self, session: Session, case: Case
     ) -> tuple[Action, ActionAdapter | None, int, bool]:
@@ -556,34 +606,10 @@ class Orchestrator:
         ).first()
         category = str(equipment_row.category).casefold() if equipment_row is not None else ""
         channel = (case.verdict.channel if case.verdict is not None else None) or case.channel
+        production = self.app_settings.is_production
+        identity = company_identity(session, self.app_settings)
         adapter = self.action_adapters.get(channel)
-        recipient: str | None = None
-        if channel == Channel.EMAIL_RESELLER:
-            supplier_row = session.execute(
-                select(suppliers.c.email)
-                .join(
-                    equipment_suppliers,
-                    equipment_suppliers.c.supplier_id == suppliers.c.id,
-                )
-                .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
-            ).first()
-            if supplier_row is not None and supplier_row.email:
-                recipient = str(supplier_row.email)
-            elif self.app_settings.demo_mode:
-                recipient = "warranty@revendeur-test.example"
-        elif channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
-            brand = str(equipment_row.brand).casefold() if equipment_row is not None else "jabra"
-            recipient = (
-                f"support@{brand}.example"
-                if self.app_settings.demo_mode
-                else self.app_settings.email_manufacturer_recipients.get(brand)
-            )
-        elif channel == Channel.EMAIL_LESSOR:
-            recipient = (
-                "support@locaprint-test.example"
-                if self.app_settings.demo_mode
-                else self.app_settings.email_lessor_recipient
-            )
+        recipient = self._email_recipient(session, case, channel)
 
         if channel == Channel.BROWSER_PORTAL:
             target = str(equipment_row.serial) if equipment_row is not None else "unknown"
@@ -598,7 +624,7 @@ class Orchestrator:
         }
         if recipient is not None:
             payload["to"] = recipient
-        if channel.value.startswith("email"):
+        if channel.value.startswith("email") or (production and channel == Channel.MANUAL):
             document_ids: set[str] = set(
                 session.execute(
                     select(equipment_documents.c.document_id).where(
@@ -681,12 +707,8 @@ class Orchestrator:
                     "issue_description": (
                         str(incident_row.description) if incident_row is not None else ""
                     ),
-                    "company_name": (
-                        "Appelia SAS"
-                        if self.app_settings.demo_mode
-                        else self.app_settings.email_company_name
-                    ),
-                    "purchase_country": "France",
+                    "company_name": identity.name if production else DEMO_LEGAL_NAME,
+                    "purchase_country": "" if production else "France",
                     "contract_reference": contract_reference,
                     "documents": [
                         {
@@ -699,7 +721,10 @@ class Orchestrator:
                     ],
                 }
             )
-        if channel == Channel.BROWSER_PORTAL:
+            if production:
+                payload["contact_email"] = identity.contact_email
+                payload["company_siren"] = identity.siren
+        if not production and channel == Channel.BROWSER_PORTAL:
             browser_settings = BrowserSettings.from_env()
             target_url = (
                 case.verdict.target_url
@@ -710,12 +735,12 @@ class Orchestrator:
             if equipment_row is not None and incident_row is not None and person_row is not None:
                 full_name = str(person_row.name).strip().split(maxsplit=1)
                 first_name = full_name[0] if full_name else "Démo"
-                last_name = full_name[1] if len(full_name) > 1 else "Appelia"
+                last_name = full_name[1] if len(full_name) > 1 else identity.name
                 person_email = str(person_row.email or "")
                 contact_email = (
                     person_email
                     if person_email.rsplit("@", 1)[-1].casefold().endswith(".example")
-                    else f"contact-{incident_row.reporter_id}@appelia.example"
+                    else f"contact-{incident_row.reporter_id}@{DEMO_DOMAIN}"
                 )
                 incident_description = str(incident_row.description).strip()
                 problem_description = (
@@ -758,11 +783,12 @@ class Orchestrator:
                     contact_last_name=last_name,
                     contact_email=contact_email,
                     contact_phone="0102030405",
-                    company_name="Appelia SAS",
+                    company_name=DEMO_LEGAL_NAME,
                     address_line1="1 rue de l'Exemple",
                     postal_code="75000",
                     city="Paris",
-                    availability_date=self.app_settings.demo_today + timedelta(days=1),
+                    availability_date=max(date.today(), self.app_settings.demo_today)
+                    + timedelta(days=1),
                     availability_slot="Matin 8h–12h",
                 )
                 payload.update(
@@ -891,6 +917,20 @@ class Orchestrator:
                     case_id=str(case.id),
                     payload=event_payload,
                 )
+                if (
+                    action.channel == Channel.BROWSER_PORTAL
+                    and result.error == PortalErrorCode.STEP_JOURNAL_FAILED.value
+                ):
+                    append_event(
+                        session,
+                        EventType.ACTION_STEP,
+                        case_id=str(case.id),
+                        payload={
+                            "action_id": str(action.id),
+                            "case_number": case_number,
+                            "error": result.error,
+                        },
+                    )
                 append_event(
                     session,
                     EventType.STATUS_CHANGED,

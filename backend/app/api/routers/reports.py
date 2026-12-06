@@ -12,6 +12,7 @@ from app.contracts.models import utc_now
 from app.core import tables
 from app.core.journal import verify
 from app.core.warranty import rules_engine, savings_totals
+from app.core.workspace import company_identity
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -56,8 +57,9 @@ def savings(request: Request) -> SavingsReport:
     application = request.app
     with application.state.session_factory() as session:
         totals = savings_totals(
-            session, rules_engine(application), application.state.services.get("rules", [])
+            session, rules_engine(application, session), application.state.services.get("rules", [])
         )
+        company = company_identity(session, application.state.app_settings).name
         journal_ok = bool(verify(session, application.state.app_settings)["ok"])
         head = session.execute(
             select(tables.events.c.hash).order_by(tables.events.c.seq.desc()).limit(1)
@@ -149,7 +151,7 @@ def savings(request: Request) -> SavingsReport:
             )
     return SavingsReport(
         generated_at=utc_now(),
-        company="Appelia",
+        company=company,
         **totals,
         journal_ok=journal_ok,
         journal_head=head,

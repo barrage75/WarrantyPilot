@@ -1,12 +1,16 @@
 import json
+from pathlib import Path
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
 
 from app.actions.browser import BrowserPortalAdapter, BrowserSettings
+from app.api import main
 from app.api.main import _browser_step_recorder, create_app
-from app.contracts.enums import Channel, ChecklistStepName, EventType, VerdictValue
+from app.contracts.enums import CaseStatus, Channel, ChecklistStepName, EventType, VerdictValue
 from app.contracts.models import ChecklistStep, DataChecklist, Verdict, utc_now
 from app.core.settings_store import read_settings, write_settings
 from app.core.tables import action_results, actions, data_checklists, equipment, events
@@ -14,10 +18,20 @@ from app.testing.fakes import FakeExtractor, FakeFollowUp, FakeRulesEngine
 from tests.auth_helpers import SAMY_ID, login
 
 
+@pytest.mark.parametrize("failed_step", [None, "Dossier Dell créé :", "Dossier créé ("])
 def test_dell_chat_validation_files_one_portal_case(
-    dell_repro, db_engine, session_factory, app_settings, tmp_path
+    dell_repro, db_engine, session_factory, app_settings, tmp_path, monkeypatch, failed_step
 ) -> None:
     dell_repro.reset()
+    if failed_step is not None:
+        append_event = main.append_event
+
+        def fail_step(session, event_type, **kwargs):
+            if event_type == EventType.ACTION_STEP and failed_step in kwargs["payload"]["text"]:
+                raise OperationalError("INSERT INTO events", {}, RuntimeError("write failed"))
+            return append_event(session, event_type, **kwargs)
+
+        monkeypatch.setattr(main, "append_event", fail_step)
     settings = BrowserSettings(
         portal_url=dell_repro.url,
         test_mode=True,
@@ -116,6 +130,7 @@ def test_dell_chat_validation_files_one_portal_case(
             json={},
         )
         assert sent.status_code == 200, sent.text
+        assert sent.json()["status"] == CaseStatus.TRACKED.value
 
     with session_factory() as session:
         action = (
@@ -136,13 +151,30 @@ def test_dell_chat_validation_files_one_portal_case(
     assert action["idempotency_key"] == f"case:{case_id}:browser_portal:7XK4L93"
     assert result["status"] == "success"
     assert proof["case_number"]
+    assert Path(proof["screenshot_path"]).is_file()
     assert [item["number"] for item in dell_repro.cases()] == [proof["case_number"]]
-    assert any(
-        event_type == EventType.ACTION_STEP.value
-        and payload.get("case_number") == proof["case_number"]
-        and payload["screenshot_url"].startswith("/api/cases/")
-        for event_type, payload in event_rows
-    )
+    if failed_step is not None:
+        assert result["error"] == "step_journal_failed"
+        assert any(
+            event_type == EventType.ACTION_STEP.value
+            and payload.get("error") == "step_journal_failed"
+            and payload.get("case_number") == proof["case_number"]
+            for event_type, payload in event_rows
+        )
+    if failed_step == "Dossier créé (":
+        assert any(
+            event_type == EventType.ACTION_STEP.value
+            and payload.get("screenshot_path") == proof["screenshot_path"]
+            and payload["screenshot_url"].startswith("/api/cases/")
+            for event_type, payload in event_rows
+        )
+    else:
+        assert any(
+            event_type == EventType.ACTION_STEP.value
+            and payload.get("case_number") == proof["case_number"]
+            and payload["screenshot_url"].startswith("/api/cases/")
+            for event_type, payload in event_rows
+        )
     assert any(
         event_type == EventType.ACTION_SUCCEEDED.value
         and payload["case_number"] == proof["case_number"]

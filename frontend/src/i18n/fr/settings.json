@@ -38,7 +38,7 @@
       "error": "La boîte e-mail n’est pas utilisable avec cette configuration."
     },
     "environment": "Ces réglages proviennent de l’environnement.",
-    "demo": "Mode démo : l’envoi à des destinataires réels est désactivé. Définissez WP_DEMO_MODE=false pour l’activer.",
+    "demo": "Mode démo : l’envoi à des destinataires réels est désactivé. Définissez WP_MODE=production pour l’activer.",
     "smtp": "SMTP · Envoi",
     "imap": "IMAP · Réception",
     "host": "Hôte",
@@ -49,6 +49,7 @@
     "username": "Identifiant",
     "password": "Mot de passe",
     "sender": "Adresse d’expéditeur",
+    "senderDefault": "Utiliser par défaut l’adresse de contact de l’espace entreprise",
     "folder": "Dossier IMAP",
     "interval": "Intervalle de relève (secondes)",
     "savedOnly": "Enregistrez avant de tester ou de relever. Laissez un mot de passe déjà enregistré vide pour le conserver. Saisissez 0 pour désactiver la relève automatique.",

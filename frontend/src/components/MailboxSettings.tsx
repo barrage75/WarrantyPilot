@@ -128,7 +128,7 @@ function MailboxPanel({ mailbox, onSave }: { mailbox: Mailbox; onSave: () => Pro
           </fieldset>)}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className={label}>{t("mailbox.sender")}<Input name="sender" type="email" defaultValue={config.sender} required maxLength={254}/></label>
+          <label className={label}>{t("mailbox.sender")}<Input name="sender" type="email" defaultValue={config.sender} placeholder={t("mailbox.senderDefault")} maxLength={254}/></label>
           <label className={label}>{t("mailbox.folder")}<Input name="folder" defaultValue={config.folder} required maxLength={255}/></label>
           <label className={label}>{t("mailbox.interval")}<Input name="interval_seconds" type="number" min={0} max={86400} required defaultValue={config.interval_seconds}/></label>
         </div>

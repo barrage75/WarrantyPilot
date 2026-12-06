@@ -8,16 +8,18 @@ from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from app.actions.email.ledger import SentLedger
 from app.actions.email.transports import MailTransport
 from app.contracts.enums import ActionResultStatus, Channel
 from app.contracts.models import Action, ActionResult, Settings
 from app.core.security import assert_email_allowed
+from app.core.workspace import normalize_email
 
 CHANNELS = (Channel.EMAIL_RESELLER, Channel.EMAIL_MANUFACTURER_SUPPORT, Channel.EMAIL_LESSOR)
 _SEND_LOCK = threading.Lock()
+RecipientPolicy = Literal["demo", "production"]
 
 
 class EmailActionAdapter:
@@ -29,8 +31,7 @@ class EmailActionAdapter:
         sender: str,
         ledger: SentLedger,
         ai_disclosure: bool = True,
-        *,
-        demo_recipients: bool = True,
+        recipient_policy: RecipientPolicy = "demo",
         attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
         disabled: str | None = None,
     ) -> None:
@@ -40,11 +41,8 @@ class EmailActionAdapter:
         self.badge = transport.badge
         self.settings_provider, self.sender = settings_provider, sender
         self.ledger, self.ai_disclosure = ledger, ai_disclosure
-        self.demo_recipients, self.attachment_loader, self.disabled = (
-            demo_recipients,
-            attachment_loader,
-            disabled,
-        )
+        self.recipient_policy = recipient_policy
+        self.attachment_loader, self.disabled = attachment_loader, disabled
 
     async def execute(self, action: Action) -> ActionResult:
         try:
@@ -94,17 +92,17 @@ class EmailActionAdapter:
         if not isinstance(cc, list) or any(not isinstance(address, str) for address in cc):
             return self._failure(action, "invalid_payload")
         try:
-            if not isinstance(cc, list):
-                raise ValueError("cc")
             settings = self.settings_provider()
             for address in [recipient, *cc]:
-                if (
-                    not isinstance(address, str)
-                    or not re.fullmatch(r"[^\s@<>;,]+@[^\s@<>;,]+", address)
-                    or address.rsplit("@", 1)[1].casefold().endswith(".example")
-                    != self.demo_recipients
-                ):
-                    raise ValueError("recipient")
+                if self.recipient_policy == "demo":
+                    if not re.fullmatch(
+                        r"[^\s@<>;,]+@[^\s@<>;,]+", address
+                    ) or not address.casefold().endswith(".example"):
+                        raise ValueError("recipient")
+                else:
+                    normalized = normalize_email(address)
+                    if normalized.endswith((".example", ".invalid", ".test")):
+                        raise ValueError("recipient")
                 assert_email_allowed(address, settings)
         except Exception:
             return self._failure(action, "recipient_not_allowed")
@@ -221,7 +219,11 @@ class EmailActionAdapter:
             msg[key] = value
         if cc:
             msg["Cc"] = ", ".join(cc)
-        company = p.get("company_name", "Appelia")
+        demo = self.recipient_policy == "demo"
+        company = p.get("company_name", "Appelia" if demo else "")
+        contact = p.get("contact_email")
+        if isinstance(contact, str) and contact:
+            msg["Reply-To"] = contact
         certificate_refs = ", ".join(
             doc.get("id", "—") for doc in documents if doc.get("kind") == "warranty_certificate"
         )
@@ -272,14 +274,18 @@ class EmailActionAdapter:
             msg["X-WarrantyPilot-Document"] = reference
             lines.append(f"Document: {doc.get('filename', '—')} ({reference})")
         lines.extend(["", "Kind regards," if english else "Cordialement,", company])
+        if isinstance(contact, str) and contact:
+            lines.append(contact)
+        if p.get("company_siren"):
+            lines.append(f"SIREN: {p['company_siren']}")
         if self.ai_disclosure:
             msg["X-WarrantyPilot-AI"] = "generated"
             lines.append(
                 "Prepared with AI assistance (WarrantyPilot) on behalf of "
-                + ("Appelia" if self.demo_recipients else company)
+                + ("Appelia" if demo else company)
                 if english
                 else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte "
-                + ("d'Appelia" if self.demo_recipients else f"de {company}")
+                + ("d'Appelia" if demo else f"de {company}")
             )
         msg.set_content("\n".join(lines))
         return msg
@@ -292,7 +298,7 @@ def build_email_adapters(
     ledger: SentLedger,
     ai_disclosure: bool = True,
     *,
-    demo_recipients: bool = True,
+    recipient_policy: RecipientPolicy = "demo",
     attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
     disabled: str | None = None,
 ) -> dict[Channel, EmailActionAdapter]:
@@ -304,7 +310,7 @@ def build_email_adapters(
             sender,
             ledger,
             ai_disclosure,
-            demo_recipients=demo_recipients,
+            recipient_policy=recipient_policy,
             attachment_loader=attachment_loader,
             disabled=disabled,
         )

@@ -30,7 +30,7 @@ class MailConfig(BaseModel):
 
     smtp: Endpoint
     imap: Endpoint
-    sender: str = Field(pattern=r"^[^\s@<>;,]+@[^\s@<>;,]+$", max_length=254)
+    sender: str = Field(default="", pattern=r"^(?:[^\s@<>;,]+@[^\s@<>;,]+)?$", max_length=254)
     folder: str = Field(default="INBOX", min_length=1, max_length=255)
     interval_seconds: int = Field(default=300, ge=0, le=86400)
 

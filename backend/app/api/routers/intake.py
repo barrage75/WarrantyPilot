@@ -143,14 +143,20 @@ def get_intake(request: Request) -> IntakeService:
     injected = request.app.state.services.get("intake")
     if injected is not None:
         return cast(IntakeService, injected)
+    production = request.app.state.app_settings.is_production
+    runtime = "runtime/production" if production else "runtime"
     return IntakeService(
-        MaildirInbox(Path(os.getenv("WP_INTAKE_MAILDIR", "runtime/inbox"))),
-        intake_documents(),
+        MaildirInbox(
+            Path(os.getenv("WP_INTAKE_MAILDIR", f"{runtime}/inbox")), production=production
+        ),
+        intake_documents(production=production),
+        company_only=production,
     )
 
 
-def intake_documents() -> DocumentIntake:
-    return DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", "runtime/intake/documents")))
+def intake_documents(*, production: bool = False) -> DocumentIntake:
+    root = "runtime/production" if production else "runtime"
+    return DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", f"{root}/intake/documents")))
 
 
 @router.post("/intake/poll")
@@ -176,11 +182,7 @@ async def poll(
                 intake = IntakeService(
                     runtime.gmail,
                     intake.documents,
-                    demo_senders=runtime.settings.demo_mode,
-                    sender_domain=runtime.settings.email_sender.rpartition("@")[2],
                 )
-            if view.mode == "local" and not runtime.settings.demo_mode:
-                raise HTTPException(status_code=409, detail="mailbox_not_configured")
         messages = await asyncio.to_thread(lambda: list(intake.inbox.fetch_replies()))
         return await intake.poll(session, orchestrator=orchestrator, messages=messages)
     except Exception:

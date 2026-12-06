@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
@@ -10,12 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_orchestrator, get_session
-from app.contracts.enums import EventType, IncidentReportedVia
+from app.api.dependencies import actor_for, get_orchestrator, get_session, require_session
+from app.contracts.enums import EventType, IncidentReportedVia, RealityBadge
+from app.core.auth import Operator
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
-from app.intake.reporting import report_failure
+from app.intake.reporting import SERIAL_QUESTION, FailureReport, SerialClarification, report_failure
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -33,6 +36,14 @@ class ChatMessage(BaseModel):
     text: str | None = None
     text_key: str | None = Field(default=None, alias="textKey")
     text_params: dict[str, str] | None = Field(default=None, alias="textParams")
+
+
+@dataclass
+class ConversationState:
+    messages: list[ChatMessage]
+    owner_id: str | None = None
+    pending_serials: dict[UUID, SerialClarification] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class ChatConversation(BaseModel):
@@ -75,15 +86,43 @@ class ChatLLM(Protocol):
     ) -> str: ...
 
 
+def _report_chat_failure(
+    session: Session,
+    body: ChatMessageRequest,
+    pending_serial: SerialClarification | None,
+    badge: RealityBadge,
+) -> FailureReport:
+    if (
+        session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
+        is None
+    ):
+        raise HTTPException(status_code=404, detail="Reporter not found")
+    result = report_failure(
+        session,
+        body.reporter_id,
+        body.text,
+        reported_via=IncidentReportedVia.CHAT,
+        badge=badge,
+        pending_serial=pending_serial,
+    )
+    session.commit()
+    return result
+
+
 @router.post("/conversations", response_model=ChatConversation)
 def start_conversation(
     request: Request,
     session: Session = Depends(get_session),
+    operator: Operator = Depends(require_session),
 ) -> ChatConversation:
     conversation_id = str(uuid4())
-    messages = [ChatMessage(id=str(uuid4()), role="assistant", text_key="greeting")]
-    conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
-    conversations[conversation_id] = messages
+    production = request.app.state.app_settings.is_production
+    greeting = "greetingProduction" if production else "greeting"
+    messages = [ChatMessage(id=str(uuid4()), role="assistant", text_key=greeting)]
+    conversations: dict[str, ConversationState] = request.app.state.chat_conversations
+    conversations[conversation_id] = ConversationState(
+        messages, owner_id=operator.person_id if production else None
+    )
     append_event(
         session,
         EventType.CHAT_DISCLOSURE,
@@ -112,28 +151,35 @@ async def send_message(
     request: Request,
     session: Session = Depends(get_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
+    operator: Operator = Depends(require_session),
 ) -> ChatReply:
-    conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
-    messages = conversations.get(conversation_id)
-    if messages is None:
+    conversations: dict[str, ConversationState] = request.app.state.chat_conversations
+    conversation = conversations.get(conversation_id)
+    production = request.app.state.app_settings.is_production
+    if conversation is None or (production and conversation.owner_id != operator.person_id):
         raise HTTPException(status_code=404, detail="Conversation not found")
-    if (
-        session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
-        is None
-    ):
-        raise HTTPException(status_code=404, detail="Reporter not found")
-
-    messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
-    result = report_failure(
-        session, body.reporter_id, body.text, reported_via=IncidentReportedVia.CHAT
-    )
+    if production:
+        actor_for(operator, body.reporter_id)
+    messages = conversation.messages
+    async with conversation.lock:
+        result = await asyncio.to_thread(
+            _report_chat_failure,
+            session,
+            body,
+            conversation.pending_serials.get(body.reporter_id),
+            RealityBadge.REAL if production else RealityBadge.SIMULATED,
+        )
+        if result.serial_clarification is None:
+            conversation.pending_serials.pop(body.reporter_id, None)
+        else:
+            conversation.pending_serials[body.reporter_id] = result.serial_clarification
+        messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
     case_id = result.case_id
     equipment_label = result.equipment_label
     questions = result.questions
     reply_text_key: str | None = None
     reply_text_params: dict[str, str] | None = None
     if case_id is not None:
-        session.commit()
         await orchestrator.run(UUID(case_id))
         reply_text = f"J'ai identifié {equipment_label} et créé le dossier de garantie."
         reply_text_key = "identifiedCreated"
@@ -142,8 +188,14 @@ async def send_message(
         reply_text = questions[0]
         if reply_text == "Quel équipement est concerné ?":
             reply_text_key = "equipmentQuestion"
+        elif reply_text == SERIAL_QUESTION:
+            reply_text_key = "serialQuestion"
     assistant: ChatLLM | None = request.app.state.services.get("chat_llm")
-    if os.getenv("MISTRAL_API_KEY") and assistant is not None:
+    if (
+        reply_text_key != "serialQuestion"
+        and os.getenv("MISTRAL_API_KEY")
+        and assistant is not None
+    ):
         rephrase: Callable[..., Awaitable[str]] = assistant.rephrase_reply
         reply_text = await rephrase(
             text=reply_text,

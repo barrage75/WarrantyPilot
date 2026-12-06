@@ -27,6 +27,7 @@ from app.contracts.models import Case, Settings
 from app.core.settings import AppSettings
 from app.core.settings_store import read_settings
 from app.core.tables import documents, events, facts
+from app.core.workspace import Workspace, read_workspace
 
 
 class MailRuntime:
@@ -52,16 +53,30 @@ class MailRuntime:
                 settings.gmail_label_id,
             )
 
+    def workspace(self) -> Workspace | None:
+        with self.sessions() as session:
+            return read_workspace(session) if self.settings.is_production else None
+
+    def sender(self, workspace: Workspace | None, configured: str = "") -> str:
+        if not self.settings.is_production:
+            return configured or self.settings.email_sender
+        if workspace is None:
+            return ""
+        if configured and configured.rpartition("@")[2].casefold() != workspace.email_domain:
+            raise MailConfigError("invalid_settings")
+        return configured or workspace.contact_email or ""
+
     def resolve(self) -> tuple[InternetMail | None, MailView]:
         key = self.settings.mail_secret_key()
         view = MailView(
             mode="gmail" if self.gmail else "local",
             can_save=key is not None and len(key.get_secret_value()) >= 32,
-            demo_mode=self.settings.demo_mode,
+            demo_mode=not self.settings.is_production,
         )
         try:
             with self.sessions() as session:
                 persisted = stored_config(session, key)
+                workspace = read_workspace(session) if self.settings.is_production else None
             env = environment() if persisted is None else None
             config = persisted if persisted is not None else (env.config if env else None)
             if config is None:
@@ -72,6 +87,11 @@ class MailRuntime:
             )
             if not view.can_save:
                 raise MailConfigError("missing_secret_key")
+            sender = self.sender(workspace, config.sender)
+            if not sender:
+                raise MailConfigError("invalid_settings")
+            config = config.model_copy(update={"sender": sender})
+            view.config = view.config.model_copy(update={"sender": sender})
             mail = InternetMail(config, env.microsoft if env else None)
         except MailConfigError as error:
             view.mode = "error"
@@ -82,6 +102,9 @@ class MailRuntime:
 
     def save(self, config: MailUpdate) -> None:
         with self.sessions() as session:
+            workspace = read_workspace(session) if self.settings.is_production else None
+            if not self.sender(workspace, config.sender):
+                raise MailConfigError("invalid_settings")
             save_config(session, config, self.settings.mail_secret_key())
 
     def _policy(self) -> Settings:
@@ -94,20 +117,21 @@ class MailRuntime:
         disabled = None
         if view.mode == "error":
             disabled = view.problem
-        elif mail is not None and self.settings.demo_mode:
+        elif mail is not None and not self.settings.is_production:
             disabled = "real_email_requires_demo_mode_off"
-        elif view.mode == "local" and not self.settings.demo_mode:
-            disabled = "mailbox_not_configured"
-        live = not self.settings.demo_mode and transport is not self.local
+        live = self.settings.is_production
+        sender = mail.config.sender if mail is not None else self.sender(self.workspace())
+        if live and (disabled or transport is self.local or not sender):
+            return {}
         return {
             channel: adapter
             for channel, adapter in build_email_adapters(
                 transport,
                 self._policy,
-                mail.config.sender if mail is not None else self.settings.email_sender,
+                sender,
                 self.ledger,
                 True if live else self.settings.email_ai_disclosure,
-                demo_recipients=not live,
+                recipient_policy=self.settings.mode,
                 attachment_loader=self._attachment if live else None,
                 disabled=disabled,
             ).items()
@@ -148,10 +172,10 @@ class MailRuntime:
     def check(self, case: Case) -> list[dict[str, Any]]:
         _, view = self.resolve()
         if view.mode == "gmail" and self.gmail is not None:
-            return EmailReplyChecker(
-                self.gmail, self.ledger, sender=self.settings.email_sender
-            ).check(case)
-        if view.mode == "local" and self.settings.demo_mode:
+            sender = self.sender(self.workspace())
+            if sender:
+                return EmailReplyChecker(self.gmail, self.ledger, sender=sender).check(case)
+        if view.mode == "local" and not self.settings.is_production:
             return EmailReplyChecker(
                 self.local, self.ledger, sender=self.settings.email_sender
             ).check(case)

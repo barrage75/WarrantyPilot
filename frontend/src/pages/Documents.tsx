@@ -16,8 +16,8 @@ import { UploadProgress } from "@/components/documents/UploadProgress";
 import { DocumentFacts } from "@/components/documents/DocumentFacts";
 
 type UploadResult = { document_id: string; duplicate: boolean; reason?: string; state?: string; facts?: number; suspicious?: boolean };
-type PollState = "failure" | "invoice" | "duplicate" | "quarantined" | "ignored";
-const pollStates: PollState[] = ["failure", "invoice", "duplicate", "quarantined", "ignored"];
+type PollState = "failure" | "triage" | "invoice" | "duplicate" | "quarantined" | "ignored";
+const pollStates: PollState[] = ["failure", "triage", "invoice", "duplicate", "quarantined", "ignored"];
 const limit = 20;
 
 export default function Documents() {
@@ -106,7 +106,7 @@ export default function Documents() {
   <Card className="space-y-4"><h2 className="text-xl font-semibold">{t("inboxTitle")}</h2><Button disabled={!!busy} onClick={() => void poll()}>{t("poll")}</Button>
    {busy === "poll" && <p role="status" aria-live="polite" aria-busy="true">{t("polling")}</p>}
    {error !== undefined && errorSource === "poll" && <p role="alert" className="text-bad">{errorText(error)}</p>}
-   {summary && <div role="status" aria-live="polite"><h3 className="font-semibold">{t("summary")}</h3><ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">{pollStates.map(state => <li key={state}>{t("pollStates." + state, { count: summary[state] })}</li>)}</ul></div>}
+   {summary && <div role="status" aria-live="polite"><h3 className="font-semibold">{t("summary")}</h3><ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">{pollStates.filter(state => state !== "triage" || summary.triage > 0).map(state => <li key={state}>{t("pollStates." + state, { count: summary[state] })}</li>)}</ul></div>}
   </Card>
   <section className="space-y-4" aria-label={t("listTitle")}><h2 className="text-xl font-semibold">{t("listTitle")}</h2>
    {query.isPending && <p role="status">{t("common:loading")}</p>}

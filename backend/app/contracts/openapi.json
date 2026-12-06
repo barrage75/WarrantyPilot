@@ -197,6 +197,31 @@
         }
       }
     },
+    "/api/manufacturers": {
+      "get": {
+        "tags": [
+          "manufacturers"
+        ],
+        "summary": "Catalogue",
+        "operationId": "catalogue_api_manufacturers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Manufacturer"
+                  },
+                  "type": "array",
+                  "title": "Response Catalogue Api Manufacturers Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents": {
       "get": {
         "tags": [
@@ -2344,6 +2369,28 @@
         ],
         "title": "ConnectionResult"
       },
+      "Contact": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "value"
+        ],
+        "title": "Contact"
+      },
       "Coverage": {
         "type": "string",
         "enum": [
@@ -3089,8 +3136,9 @@
           "sender": {
             "type": "string",
             "maxLength": 254,
-            "pattern": "^[^\\s@<>;,]+@[^\\s@<>;,]+$",
-            "title": "Sender"
+            "pattern": "^(?:[^\\s@<>;,]+@[^\\s@<>;,]+)?$",
+            "title": "Sender",
+            "default": ""
           },
           "folder": {
             "type": "string",
@@ -3111,8 +3159,7 @@
         "type": "object",
         "required": [
           "smtp",
-          "imap",
-          "sender"
+          "imap"
         ],
         "title": "MailConfig"
       },
@@ -3259,6 +3306,143 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ManualTakeoverRequest"
+      },
+      "Manufacturer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "consulted_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Consulted On"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "families": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Families"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "type": "array",
+            "title": "Products"
+          },
+          "start_event": {
+            "type": "string",
+            "enum": [
+              "purchase_date",
+              "ship_date"
+            ],
+            "title": "Start Event",
+            "default": "purchase_date"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Terms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exclusions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Terms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extensions": {
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            },
+            "type": "array",
+            "title": "Extensions"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "form": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "brand",
+          "version",
+          "consulted_on",
+          "aliases",
+          "families",
+          "products",
+          "proof",
+          "exclusions",
+          "extensions",
+          "portal",
+          "form",
+          "email",
+          "phone"
+        ],
+        "title": "Manufacturer"
       },
       "Notification": {
         "properties": {
@@ -3438,6 +3622,67 @@
           "blocked"
         ],
         "title": "PolicyOutcome"
+      },
+      "Product": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "qualifier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_dependent",
+                  "lifetime",
+                  "on_label",
+                  "minimum",
+                  "confirm_france"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualifier"
+          },
+          "match": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Match"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "name",
+          "months",
+          "match"
+        ],
+        "title": "Product"
       },
       "Provenance": {
         "properties": {
@@ -4025,6 +4270,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace"
           }
         },
         "type": "object",
@@ -4127,6 +4383,31 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Settings"
+      },
+      "Terms": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "fields"
+        ],
+        "title": "Terms"
       },
       "TestResult": {
         "properties": {

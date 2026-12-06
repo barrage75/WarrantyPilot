@@ -38,7 +38,7 @@
       "error": "The mailbox configuration is not usable."
     },
     "environment": "These settings come from the environment.",
-    "demo": "Demo mode: sending to real recipients is disabled. Set WP_DEMO_MODE=false to enable it.",
+    "demo": "Demo mode: sending to real recipients is disabled. Set WP_MODE=production to enable it.",
     "smtp": "SMTP · Send mail",
     "imap": "IMAP · Receive mail",
     "host": "Host",
@@ -49,6 +49,7 @@
     "username": "Username",
     "password": "Password",
     "sender": "Sender address",
+    "senderDefault": "Use the workspace contact address by default",
     "folder": "IMAP folder",
     "interval": "Polling interval (seconds)",
     "savedOnly": "Save before testing or polling. Leave a saved password blank to keep it. Use 0 to disable automatic polling.",

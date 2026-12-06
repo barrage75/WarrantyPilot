@@ -17,7 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.contracts.enums import DocumentSource, EventType
 from app.core.journal import append_event
-from app.core.tables import cases, events, people
+from app.core.tables import accounts, cases, events, people
+from app.core.workspace import DEMO_DOMAIN, read_workspace
 from app.intake.chat_bridge import create_failure
 from app.intake.classifier import Classifier, suspicious_text
 from app.intake.documents import DocumentIntake, InvalidDocument, PreparedDocument
@@ -43,15 +44,19 @@ class IntakeService:
         documents: DocumentIntake,
         classifier: Classifier | None = None,
         *,
-        demo_senders: bool = True,
-        sender_domain: str = "",
+        company_only: bool = False,
         document_source: DocumentSource = DocumentSource.GMAIL,
     ) -> None:
         self.inbox = inbox
         self.documents = documents
         self.classifier = classifier or Classifier()
-        self.demo_senders, self.document_source = demo_senders, document_source
-        self.sender_domain = sender_domain.casefold()
+        self.company_only, self.document_source = company_only, document_source
+
+    @staticmethod
+    def _workspace_domain(orchestrator: Orchestrator) -> str:
+        with orchestrator.session_factory() as session:
+            workspace = read_workspace(session)
+            return workspace.email_domain if workspace is not None else ""
 
     async def poll(
         self,
@@ -63,6 +68,12 @@ class IntakeService:
     ) -> dict[str, object]:
         results: list[dict[str, object]] = []
         case_ids: set[str] = set()
+        production = orchestrator is not None and orchestrator.app_settings.is_production
+        domain = (
+            await asyncio.to_thread(self._workspace_domain, orchestrator)
+            if production and orchestrator is not None
+            else DEMO_DOMAIN
+        )
         if messages is None:
             messages = await asyncio.to_thread(lambda: list(self.inbox.fetch_replies()))
         batch = []
@@ -71,7 +82,9 @@ class IntakeService:
             message_id = str(ids[0]).strip() if len(ids) == 1 else ""
             identity = message_id or "sha256:" + hashlib.sha256(message.as_bytes()).hexdigest()
             prepared = (
-                await self._prepare(message, (replies or {}).get(message_id))
+                await self._prepare(
+                    message, (replies or {}).get(message_id), domain=domain, production=production
+                )
                 if message_id
                 else PreparedMessage({"state": "ignored", "reason": "invalid_message_id"}, [])
             )
@@ -99,7 +112,7 @@ class IntakeService:
                     case_ids.add(previous.case_id)
                 results.append({"message_id": identity, "state": "duplicate"})
                 continue
-            result = await self._store(session, prepared)
+            result = await self._store(session, prepared, production=production)
             append_event(
                 session,
                 EventType.INTAKE_MESSAGE_RECEIVED,
@@ -138,7 +151,14 @@ class IntakeService:
                         result["verdict"] = case.verdict.value.value
         return {"messages": results}
 
-    async def _prepare(self, message: EmailMessage, reply_case: str | None) -> PreparedMessage:
+    async def _prepare(
+        self, message: EmailMessage, reply_case: str | None, *, domain: str, production: bool
+    ) -> PreparedMessage:
+        addresses = getaddresses([str(header) for header in message.get_all("From", [])])
+        sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
+        accepted_domain = bool(sender and domain and sender.rpartition("@")[2] == domain)
+        if production and self.company_only and not accepted_domain and reply_case is None:
+            return PreparedMessage({"state": "ignored", "reason": "unknown_sender"}, [])
         bodies: list[str] = [str(message.get("Subject", ""))]
         candidates: list[tuple[str, bytes]] = []
         rejected: list[str] = []
@@ -182,19 +202,18 @@ class IntakeService:
             return PreparedMessage(
                 {"state": "ignored", "reason": "other", "rejected": rejected}, []
             )
-        addresses = getaddresses([str(header) for header in message.get_all("From", [])])
-        sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
-        domain = "appelia.example" if self.demo_senders else self.sender_domain
-        if not sender or not domain or sender.rpartition("@")[2] != domain:
+        if not accepted_domain:
             return PreparedMessage({"state": "ignored", "reason": "unknown_sender"}, [])
-        if not self.demo_senders and any(
+        if production and any(
             re.search(r";\s*(?:dmarc|spf|dkim)(?:/\d+)?\s*=\s*fail\b", str(header), re.I)
             for header in message.get_all("Authentication-Results", [])
         ):
             return PreparedMessage({"state": "ignored", "reason": "authentication_failed"}, [])
         return PreparedMessage({"state": "failure"}, [], (sender, text))
 
-    async def _store(self, session: Session, prepared: PreparedMessage) -> dict[str, object]:
+    async def _store(
+        self, session: Session, prepared: PreparedMessage, *, production: bool
+    ) -> dict[str, object]:
         if prepared.result["state"] in {"invoice", "reply"}:
             return {
                 **prepared.result,
@@ -206,10 +225,15 @@ class IntakeService:
         if prepared.failure is None:
             return prepared.result
         sender, text = prepared.failure
-        matches = session.execute(
-            select(people.c.id).where(func.lower(people.c.email) == sender)
-        ).all()
+        query = select(people.c.id).where(func.lower(people.c.email) == sender)
+        if production:
+            query = query.join(accounts, accounts.c.person_id == people.c.id).where(
+                accounts.c.active.is_(True)
+            )
+        matches = session.execute(query).all()
         if len(matches) != 1:
             return {"state": "ignored", "reason": "unknown_sender"}
-        result = await create_failure(session, UUID(matches[0].id), text, self.inbox)
+        result = await create_failure(
+            session, UUID(matches[0].id), text, self.inbox, production=production
+        )
         return {"state": "failure", **result}
