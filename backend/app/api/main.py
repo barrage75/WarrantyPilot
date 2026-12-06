@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
@@ -20,6 +20,7 @@ from app.actions.browser.adapter import (
     current_browser_action,
     current_browser_case_number,
 )
+from app.actions.browser.errors import StepJournalError
 from app.actions.browser.settings import BrowserSettings
 from app.actions.email.adapter import build_email_adapters
 from app.actions.email.ledger import ActionResultsLedger, JsonlSentLedger
@@ -72,7 +73,7 @@ logger = logging.getLogger(__name__)
 
 def _browser_step_recorder(
     session_factory: sessionmaker[Session],
-) -> Callable[[str, str | None], None]:
+) -> Callable[[str, str | None], Awaitable[None]]:
     def record(text: str, screenshot_path: str | None) -> None:
         action = current_browser_action()
         if action is None:
@@ -110,7 +111,19 @@ def _browser_step_recorder(
                 payload=payload,
             )
 
-    return record
+    async def persist(text: str, screenshot_path: str | None) -> None:
+        write = asyncio.create_task(asyncio.to_thread(record, text, screenshot_path))
+        try:
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                await write
+                raise
+        except Exception as exc:
+            logger.exception("Could not persist browser action step")
+            raise StepJournalError() from exc
+
+    return persist
 
 
 def _build_mail_transport(app_settings: AppSettings) -> MailTransport:

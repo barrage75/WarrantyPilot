@@ -124,6 +124,42 @@ def test_chat_asks_when_reporter_has_multiple_matching_assets(
     assert result.json()["message"]["textKey"] is None
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_model"),
+    [
+        ("Mon casque Jabra Evolve2 65 ne fonctionne plus", None),
+        ("Mon casque Jabra Evolve2 65 JBR0000000001 ne fonctionne plus", "Jabra Evolve2 65"),
+        ("Mon casque Jabra Evolve2 65 JBR0000000107 ne fonctionne plus", None),
+        ("Mon casque Jabra Engage 55 JBR0000000001 ne fonctionne plus", "Jabra Engage 55"),
+        ("Mon casque Jabra Engage 55 ne fonctionne plus", "Jabra Engage 55"),
+    ],
+)
+def test_chat_karim_prefers_named_model_to_serial_and_assignment(
+    db_engine, session_factory, app_settings, text, expected_model
+) -> None:
+    application = create_app(app_settings=app_settings, app_engine=db_engine)
+    with TestClient(application) as client:
+        login(client, person_id=SAMY_ID)
+        _reset(client)
+        with session_factory() as session:
+            karim_id = session.execute(
+                select(people.c.id).where(people.c.name == "Karim Martin")
+            ).scalar_one()
+        conversation = client.post("/api/chat/conversations").json()
+        result = client.post(
+            f"/api/chat/conversations/{conversation['id']}/messages",
+            json={"text": text, "reporter_id": karim_id},
+        )
+        assert result.status_code == 200, result.text
+        body = result.json()
+        assert body["equipment"] == expected_model
+        if expected_model is None:
+            assert body["case_id"] is None
+            assert body["message"]["textKey"] == "serialQuestion"
+        else:
+            assert body["case_id"]
+
+
 def test_chat_selects_foreign_equipment_by_exact_service_tag(
     db_engine, session_factory, app_settings
 ) -> None:

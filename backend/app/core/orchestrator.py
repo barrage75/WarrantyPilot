@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -749,7 +749,8 @@ class Orchestrator:
                     address_line1="1 rue de l'Exemple",
                     postal_code="75000",
                     city="Paris",
-                    availability_date=self.app_settings.demo_today + timedelta(days=1),
+                    availability_date=max(date.today(), self.app_settings.demo_today)
+                    + timedelta(days=1),
                     availability_slot="Matin 8h–12h",
                 )
                 payload.update(

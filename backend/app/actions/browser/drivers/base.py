@@ -13,6 +13,7 @@ from uuid import UUID
 
 from app.actions.browser.allowlist import UrlAllowlist
 from app.actions.browser.claim import PortalClaim
+from app.actions.browser.errors import StepJournalError
 from app.actions.browser.settings import BrowserSettings
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ StepCallback = Callable[[str, str | None], Awaitable[None] | None]
 
 
 class StepReporter:
-    """Forwards progress to ``on_step(text, screenshot_path)`` without ever failing the action."""
+    """Forward progress, treating journal errors as fatal and other observers as best effort."""
 
     def __init__(self, on_step: StepCallback | None, engine: str) -> None:
         self._on_step = on_step
@@ -41,6 +42,8 @@ class StepReporter:
             outcome = self._on_step(f"[{self.engine}] {text}", path)
             if inspect.isawaitable(outcome):
                 await outcome
+        except StepJournalError:
+            raise
         except Exception:
             logger.exception("browser_portal on_step callback failed")
 

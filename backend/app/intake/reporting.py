@@ -18,6 +18,8 @@ from app.core.checklists import ensure_data_checklist
 from app.core.journal import append_event
 from app.core.tables import cases, equipment, incidents
 
+SERIAL_QUESTION = "Quel est le numéro de série de l’équipement concerné ?"
+
 
 @dataclass(frozen=True)
 class FailureReport:
@@ -43,7 +45,25 @@ def _equipment_category(text: str) -> str | None:
 
 
 def _contains_word(folded_text: str, word: str) -> bool:
-    return re.search(rf"(?<!\w){re.escape(word.casefold())}(?!\w)", folded_text) is not None
+    return re.search(_word_pattern(word.casefold()), folded_text) is not None
+
+
+def _word_pattern(word: str) -> str:
+    return rf"(?<!\w){re.escape(word)}(?!\w)"
+
+
+def _named_models(folded_text: str, models: set[str]) -> set[str]:
+    matches = [
+        (match.start(), match.end(), model)
+        for model in models
+        if model
+        for match in re.finditer(_word_pattern(model), folded_text)
+    ]
+    return {
+        model
+        for start, end, model in matches
+        if not any(a <= start and end <= b and b - a > end - start for a, b, _ in matches)
+    }
 
 
 def _contains_service_tag(folded_text: str, serial: object) -> bool:
@@ -77,20 +97,24 @@ def report_failure(
         .all()
     )
     folded_text = text.casefold()
-    serial_matches = [row for row in rows if _contains_service_tag(folded_text, row["serial"])]
     reporter_rows = [row for row in rows if str(row["assigned_to"]) == str(reporter_id)]
-    explicit = [
-        row
-        for row in reporter_rows
-        if _contains_service_tag(folded_text, row["serial"])
-        or str(row["model"]).casefold() in folded_text
+    models = _named_models(folded_text, {str(row["model"]).casefold() for row in rows})
+    model_matches = [row for row in rows if str(row["model"]).casefold() in models]
+    serial_matches = [
+        row for row in model_matches or rows if _contains_service_tag(folded_text, row["serial"])
     ]
-    category = _equipment_category(text)
-    candidates = (
-        serial_matches
-        or explicit
-        or [row for row in reporter_rows if category is None or row["category"] == category]
-    )
+    if model_matches:
+        own_model_matches = [row for row in model_matches if row in reporter_rows]
+        candidates = (
+            serial_matches or (own_model_matches if len(models) == 1 else []) or model_matches
+        )
+    elif serial_matches:
+        candidates = serial_matches
+    else:
+        category = _equipment_category(text)
+        candidates = [
+            row for row in reporter_rows if category is None or row["category"] == category
+        ]
     questions: list[str] = []
     identified = None
     incident_id: UUID | None = None
@@ -98,6 +122,8 @@ def report_failure(
     if len(candidates) != 1:
         if not candidates:
             questions = ["Quel équipement est concerné ?"]
+        elif models:
+            questions = [SERIAL_QUESTION]
         else:
             labels = ", ".join(f"{row['brand']} {row['model']}" for row in candidates)
             questions = [f"Quel équipement est concerné parmi {labels} ?"]

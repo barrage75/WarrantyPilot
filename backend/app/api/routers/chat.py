@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from typing import Literal, Protocol
@@ -15,7 +16,7 @@ from app.contracts.enums import EventType, IncidentReportedVia
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
-from app.intake.reporting import report_failure
+from app.intake.reporting import SERIAL_QUESTION, FailureReport, report_failure
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -75,6 +76,19 @@ class ChatLLM(Protocol):
     ) -> str: ...
 
 
+def _report_chat_failure(session: Session, body: ChatMessageRequest) -> FailureReport:
+    if (
+        session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
+        is None
+    ):
+        raise HTTPException(status_code=404, detail="Reporter not found")
+    result = report_failure(
+        session, body.reporter_id, body.text, reported_via=IncidentReportedVia.CHAT
+    )
+    session.commit()
+    return result
+
+
 @router.post("/conversations", response_model=ChatConversation)
 def start_conversation(
     request: Request,
@@ -117,23 +131,14 @@ async def send_message(
     messages = conversations.get(conversation_id)
     if messages is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    if (
-        session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
-        is None
-    ):
-        raise HTTPException(status_code=404, detail="Reporter not found")
-
+    result = await asyncio.to_thread(_report_chat_failure, session, body)
     messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
-    result = report_failure(
-        session, body.reporter_id, body.text, reported_via=IncidentReportedVia.CHAT
-    )
     case_id = result.case_id
     equipment_label = result.equipment_label
     questions = result.questions
     reply_text_key: str | None = None
     reply_text_params: dict[str, str] | None = None
     if case_id is not None:
-        session.commit()
         await orchestrator.run(UUID(case_id))
         reply_text = f"J'ai identifié {equipment_label} et créé le dossier de garantie."
         reply_text_key = "identifiedCreated"
@@ -142,8 +147,14 @@ async def send_message(
         reply_text = questions[0]
         if reply_text == "Quel équipement est concerné ?":
             reply_text_key = "equipmentQuestion"
+        elif reply_text == SERIAL_QUESTION:
+            reply_text_key = "serialQuestion"
     assistant: ChatLLM | None = request.app.state.services.get("chat_llm")
-    if os.getenv("MISTRAL_API_KEY") and assistant is not None:
+    if (
+        reply_text_key != "serialQuestion"
+        and os.getenv("MISTRAL_API_KEY")
+        and assistant is not None
+    ):
         rephrase: Callable[..., Awaitable[str]] = assistant.rephrase_reply
         reply_text = await rephrase(
             text=reply_text,

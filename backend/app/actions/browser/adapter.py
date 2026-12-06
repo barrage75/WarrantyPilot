@@ -20,7 +20,7 @@ from app.actions.browser.drivers.base import (
 from app.actions.browser.drivers.browser_use import BrowserUseDriver
 from app.actions.browser.drivers.hcompany import HCompanyDriver
 from app.actions.browser.drivers.scripted import ScriptedPlaywrightDriver
-from app.actions.browser.errors import PortalError, PortalErrorCode
+from app.actions.browser.errors import PortalError, PortalErrorCode, StepJournalError
 from app.actions.browser.proof import PortalProof
 from app.actions.browser.settings import BrowserEngine, BrowserSettings
 from app.actions.browser.store import IdempotencyStore, request_token_for
@@ -102,6 +102,8 @@ class BrowserPortalAdapter:
         token = _CURRENT_BROWSER_ACTION.set(action)
         try:
             return await self._execute(action)
+        except StepJournalError as exc:
+            return self._failure(action, exc.code.value)
         finally:
             _CURRENT_BROWSER_ACTION.reset(token)
 
@@ -119,7 +121,9 @@ class BrowserPortalAdapter:
         token = request_token_for(action.case_id)
         lock = self._locks.setdefault(token, asyncio.Lock())
         async with lock:
-            prior = self.store.reserve(action.idempotency_key, action.case_id, token)
+            prior = await asyncio.to_thread(
+                self.store.reserve, action.idempotency_key, action.case_id, token
+            )
             if prior is not None and prior.proof:
                 replay = PortalProof.model_validate_json(prior.proof).model_copy(
                     update={"replayed": True}
@@ -157,6 +161,8 @@ class BrowserPortalAdapter:
             except TimeoutError:
                 await reporter.step("Délai global dépassé : action arrêtée")
                 return self._failure(action, PortalErrorCode.PORTAL_TIMEOUT.value)
+            except StepJournalError:
+                raise
             except PortalError as exc:
                 logger.warning("browser_portal action %s failed: %s", action.id, exc)
                 await reporter.step(f"Échec : {exc}")
@@ -169,7 +175,7 @@ class BrowserPortalAdapter:
                 engine=engine.value,
                 request_token=token,
             )
-            self.store.complete(action.idempotency_key, proof.to_json())
+            await asyncio.to_thread(self.store.complete, action.idempotency_key, proof.to_json())
             case_number_token = _CURRENT_BROWSER_CASE_NUMBER.set(submission.case_number)
             try:
                 await reporter.step(
