@@ -1,6 +1,5 @@
 import hashlib
 import logging
-import os
 import re
 from datetime import date, datetime
 from io import BytesIO
@@ -33,6 +32,7 @@ from app.ingestion.controls.suspicious import (
     security_fact,
 )
 from app.ingestion.local_ocr import OcrUnavailableError
+from app.ingestion.mistral_client import mistral_key
 from app.ingestion.pdf_executor import run_pdf_task
 from app.ingestion.registry import ExtractorRegistry
 
@@ -257,48 +257,41 @@ class DocumentIntake:
                 state = "quarantined" if report.suspicious else "pending_extraction"
             if report.suspicious and not any(f.field == "security.suspicious" for f in extracted):
                 extracted.extend(security_fact(document, report))
-        elif not report.suspicious and os.getenv("MISTRAL_API_KEY"):
-            ocr_engine = "mistral"
-            try:
-                extracted = self.registry.extract(document, content)
-            except Exception as exc:
-                logger.warning("Intake Mistral extraction failed: %s", type(exc).__name__)
-                state = "pending_extraction"
-        elif not report.suspicious and (
-            mime in IMAGE_MIMES
-            or (mime == "application/pdf" and not _pdf_has_embedded_text(content))
-        ):
-            try:
-                extracted = self.registry.extract_local_ocr(document, content)
-                ocr_engine = "tesseract"
-                non_security = [f for f in extracted if f.field != "security.suspicious"]
-                if not non_security:
-                    state = "pending_extraction"
-            except OcrUnavailableError:
-                logger.info("Local OCR unavailable for %s", document.filename)
-                state = "pending_extraction"
-                ocr_engine = "none"
-            except Exception as exc:
-                logger.warning("Local OCR extraction failed: %s", type(exc).__name__)
-                state = "pending_extraction"
-                ocr_engine = "none"
-        elif not report.suspicious and mime == "application/pdf":
-            try:
-                text_facts = self.registry.extract_text_invoice(document, content)
-                non_security = [f for f in text_facts if f.field != "security.suspicious"]
-                if non_security:
-                    extracted = text_facts
-                    ocr_engine = "text"
-                else:
-                    state = "pending_extraction"
-            except Exception as exc:
-                logger.warning("Local text extraction failed: %s", type(exc).__name__)
+        elif not report.suspicious and (mime in IMAGE_MIMES or mime == "application/pdf"):
+            extracted, ocr_engine = self._extract_invoice(document, content, mime)
+            if ocr_engine == "tesseract" and not any(
+                fact.field != FactField.SECURITY_SUSPICIOUS for fact in extracted
+            ):
+                return report, extracted, "pending_extraction", ocr_engine
+            if not extracted:
                 state = "pending_extraction"
         elif not report.suspicious:
             state = "pending_extraction"
         if any(f.field == "security.suspicious" for f in extracted):
             state = "quarantined"
         return report, extracted, state, ocr_engine
+
+    def _extract_invoice(
+        self, document: Document, content: bytes, mime: str
+    ) -> tuple[list[Fact], str]:
+        if mistral_key():
+            try:
+                extracted = self.registry.extract(document, content)
+                if extracted:
+                    return extracted, "mistral"
+            except Exception as exc:
+                logger.warning("Intake Mistral extraction failed: %s", type(exc).__name__)
+        try:
+            if mime in IMAGE_MIMES or not _pdf_has_embedded_text(content):
+                return self.registry.extract_local_ocr(document, content), "tesseract"
+            extracted = self.registry.extract_text_invoice(document, content)
+            if extracted:
+                return extracted, "text"
+        except OcrUnavailableError:
+            logger.info("Local OCR unavailable for %s", document.filename)
+        except Exception as exc:
+            logger.warning("Local invoice extraction failed: %s", type(exc).__name__)
+        return [], "none"
 
     def _store_document(
         self,

@@ -28,6 +28,7 @@ beforeEach(async () => {
   }
   if (path === "/api/people") return Response.json([{ id: person, name: "Camille Martin", email: "camille@example.test", role: "IT" }]);
   if (path === "/api/agent/status") return Response.json({ paused: true });
+  if (path === "/api/settings/ai") return Response.json([]);
   if (path === "/api/journal/verify") return Response.json(verification);
   if (path === "/api/journal/anchor") return Response.json({ seq: 8, hash: "hash", hmac: "hmac", at: "2026-01-01T12:00:00Z" });
   if (path === "/api/demo/reset") return Response.json({ status: "reset" });

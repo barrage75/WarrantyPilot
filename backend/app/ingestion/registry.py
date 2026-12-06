@@ -28,7 +28,7 @@ class ExtractorRegistry:
     def extract(self, document: Document, content: bytes) -> list[Fact]:
         if document.source == DocumentSource.FACTURX:
             return self.facturx.extract(document, content)
-        if document.source in {DocumentSource.UPLOAD, DocumentSource.GMAIL}:
+        if document.source in {DocumentSource.UPLOAD, DocumentSource.GMAIL, DocumentSource.EMAIL}:
             if self._pdf_llm is None:
                 self._pdf_llm = self.pdf_llm_factory()
             return self._pdf_llm.extract(document, content)

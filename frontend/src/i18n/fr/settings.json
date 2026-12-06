@@ -28,6 +28,32 @@
   "sse": "Flux temps réel SSE",
   "sseHint": "Désactivé par défaut tant que le correctif backend n'est pas livré. Sinon, les événements sont interrogés toutes les 2 secondes.",
   "title": "Paramètres",
+  "ai": {
+    "title": "Intelligence artificielle",
+    "hint": "Les clés restent dans l’environnement. Chaque test effectue un appel réel au fournisseur avec des données d’exemple uniquement.",
+    "engines": {
+      "ocr": {"name": "OCR Mistral", "hint": "Lit les factures. En cas d’échec de Mistral, l’application essaie l’extraction locale du texte ou Tesseract."},
+      "classification": {"name": "Classification Mistral", "hint": "Classe les e-mails de l’entreprise non reconnus par les règles locales. Ces règles restent disponibles en cas d’échec de Mistral."},
+      "chat": {"name": "Chat Mistral", "hint": "Reformule les réponses sans décider de la garantie. En cas d’échec de Mistral, la réponse d’origine est conservée."},
+      "hcompany": {"name": "Navigateur H Company", "hint": "Le test vérifie seulement la connexion au modèle, sans ouvrir de portail ni déposer de demande."}
+    },
+    "states": {
+      "configured": "Configuré · connexion non vérifiée",
+      "missing_key": "Désactivé · clé API manquante",
+      "production_only": "Utilisé uniquement en production",
+      "demo_only": "Navigateur disponible uniquement en démo",
+      "not_selected": "Inactif · définir WP_BROWSER_ENGINE=hcompany pour l’utiliser en démo"
+    },
+    "configureMistral": "Configurer MISTRAL_API_KEY dans .env et redémarrer le service.",
+    "configureHcompany": "Configurer WP_BROWSER_HCOMPANY_API_KEY dans .env et redémarrer le service.",
+    "test": "Tester",
+    "testEngine": "Tester {{engine}}",
+    "testing": "Test en cours…",
+    "success": "Test réussi :",
+    "failure": "Échec du test :",
+    "loadError": "Impossible de charger la configuration des moteurs IA.",
+    "requestError": "Impossible de lancer le test."
+  },
   "mailbox": {
     "title": "Boîte e-mail",
     "hint": "Connectez la boîte de l’entreprise pour envoyer les demandes de garantie et recevoir les réponses, signalements de panne et factures.",

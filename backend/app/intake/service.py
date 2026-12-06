@@ -193,7 +193,12 @@ class IntakeService:
             return PreparedMessage(
                 {"state": "reply", "case_id": reply_case, "rejected": rejected}, attachments
             )
-        classification = self.classifier.classify(text, has_invoice=bool(attachments))
+        classification = await asyncio.to_thread(
+            self.classifier.classify,
+            text,
+            has_invoice=bool(attachments),
+            enable_mistral=production and accepted_domain,
+        )
         if classification.suspicious:
             return PreparedMessage({"state": "quarantined", "reason": "suspicious_body"}, [])
         if classification.kind == "invoice":

@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import os
-from collections.abc import Awaitable, Callable
+import logging
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
@@ -18,9 +17,16 @@ from app.core.auth import Operator
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
+from app.ingestion.mistral_client import MistralClient, mistral_key
 from app.intake.reporting import SERIAL_QUESTION, FailureReport, SerialClarification, report_failure
 
 router = APIRouter(prefix="/chat", tags=["chat"])
+logger = logging.getLogger(__name__)
+
+
+def rephrase_with_mistral(text: str) -> str:
+    return MistralClient().rephrase(text)
+
 
 DISCLOSURE_TEXT = (
     "Cette conversation est assistée par une intelligence artificielle. "
@@ -193,18 +199,24 @@ async def send_message(
     assistant: ChatLLM | None = request.app.state.services.get("chat_llm")
     if (
         reply_text_key != "serialQuestion"
-        and os.getenv("MISTRAL_API_KEY")
-        and assistant is not None
+        and (production or assistant is not None)
+        and mistral_key()
     ):
-        rephrase: Callable[..., Awaitable[str]] = assistant.rephrase_reply
-        reply_text = await rephrase(
-            text=reply_text,
-            equipment=equipment_label,
-            questions=questions,
-            case_id=case_id,
-        )
-        reply_text_key = None
-        reply_text_params = None
+        try:
+            if assistant is None:
+                reply_text = await asyncio.to_thread(rephrase_with_mistral, reply_text)
+            else:
+                reply_text = await assistant.rephrase_reply(
+                    text=reply_text,
+                    equipment=equipment_label,
+                    questions=questions,
+                    case_id=case_id,
+                )
+        except Exception as exc:
+            logger.warning("Mistral chat rephrasing failed: %s", type(exc).__name__)
+        else:
+            reply_text_key = None
+            reply_text_params = None
     reply = ChatMessage(
         id=str(uuid4()),
         role="assistant",

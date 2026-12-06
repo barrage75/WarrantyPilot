@@ -1,9 +1,12 @@
-import os
+import logging
 import re
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from app.ingestion.controls.suspicious import scan_text
+from app.ingestion.mistral_client import MistralClient, mistral_key
+
+logger = logging.getLogger(__name__)
 
 MailKind = Literal["failure", "invoice", "other"]
 
@@ -34,7 +37,9 @@ class Classifier:
     def __init__(self, llm: IntakeLLM | None = None) -> None:
         self.llm = llm
 
-    def classify(self, text: str, *, has_invoice: bool) -> Classification:
+    def classify(
+        self, text: str, *, has_invoice: bool, enable_mistral: bool = False
+    ) -> Classification:
         if suspicious_text(text):
             return Classification("other", suspicious=True)
         if has_invoice:
@@ -46,12 +51,13 @@ class Classifier:
             re.I,
         ):
             return Classification("failure")
-        if self.llm is not None and os.getenv("MISTRAL_API_KEY"):
+        if (self.llm is not None or enable_mistral) and mistral_key():
             try:
-                kind = self.llm.classify(untrusted_text=text)
+                llm = self.llm or MistralClient()
+                kind = llm.classify(untrusted_text=text)
                 # A model may suggest a type, never an address, command or action.
                 if kind in {"failure", "other"}:
                     return Classification(kind)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Mistral mail classification failed: %s", type(exc).__name__)
         return Classification("other")

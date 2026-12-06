@@ -31,6 +31,7 @@ from app.api.dependencies import require_session
 from app.api.routers import (
     accounts,
     agent,
+    ai_settings,
     auth,
     cases,
     chat,
@@ -321,6 +322,7 @@ def create_app(
         mailbox.router,
         agent.router,
         settings.router,
+        ai_settings.router,
     ):
         application.include_router(
             api_router, prefix="/api", dependencies=[Depends(require_session)]

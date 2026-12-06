@@ -7,7 +7,6 @@ When Tesseract is not installed, reports unavailability honestly without faking 
 from __future__ import annotations
 
 import logging
-import os
 import re
 import shutil
 from collections import defaultdict
@@ -25,7 +24,7 @@ from app.contracts.models import Document, Fact, Provenance
 from app.core.preflight import CheckResult, register_check
 from app.ingestion import fields as f
 from app.ingestion.controls.suspicious import detect_suspicious, security_fact
-from app.ingestion.mistral_client import OcrPage
+from app.ingestion.mistral_client import OcrPage, mistral_key
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +71,7 @@ class OcrStatus:
 
 
 def get_ocr_status() -> OcrStatus:
-    mistral_configured = bool(os.getenv("MISTRAL_API_KEY", "").strip())
+    mistral_configured = bool(mistral_key())
     tesseract_path = shutil.which("tesseract")
     ocrmypdf_installed = shutil.which("ocrmypdf") is not None
     tesseract_version: str | None = None
@@ -96,7 +95,7 @@ def get_ocr_status() -> OcrStatus:
         active_engine: Literal["mistral", "tesseract", "none"] = "mistral"
         if tesseract_installed:
             detail = (
-                f"OCR Mistral actif (clé configurée) ; Tesseract local disponible "
+                f"OCR Mistral configuré (connexion non vérifiée) ; Tesseract local disponible "
                 f"({', '.join(languages) or 'langues non listées'})."
             )
             fix_hint = (
@@ -105,7 +104,7 @@ def get_ocr_status() -> OcrStatus:
                 else "Pack langue fra manquant pour Tesseract (tesseract-ocr-fra)."
             )
         else:
-            detail = "OCR Mistral actif (clé configurée) ; Tesseract local absent."
+            detail = "OCR Mistral configuré (connexion non vérifiée) ; Tesseract local absent."
             fix_hint = None
     elif tesseract_installed:
         active_engine = "tesseract"
