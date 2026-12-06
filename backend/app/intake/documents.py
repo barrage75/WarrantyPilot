@@ -254,6 +254,7 @@ class DocumentIntake:
                 extracted = self.registry.extract(document, content)
             except Exception as exc:
                 logger.warning("Intake structured extraction failed: %s", type(exc).__name__)
+            if not extracted:
                 state = "quarantined" if report.suspicious else "pending_extraction"
             if report.suspicious and not any(f.field == "security.suspicious" for f in extracted):
                 extracted.extend(security_fact(document, report))

@@ -12,6 +12,7 @@ import csv
 import re
 import unicodedata
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -324,28 +325,32 @@ def _parse_csv(content: bytes) -> ParsedTable:
         delimiter = ";" if first_line.count(";") >= first_line.count(",") else ","
 
     reader = csv.reader(StringIO(text), delimiter=delimiter)
-    raw_rows = [[cell.strip() for cell in row] for row in reader]
+    try:
+        raw_rows = [[cell.strip() for cell in row] for row in reader]
+    except csv.Error as exc:
+        raise TabularImportError("Fichier CSV invalide.", 400) from exc
     return _build_parsed_table(raw_rows)
 
 
 def _parse_xlsx(content: bytes) -> ParsedTable:
     try:
-        workbook = openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
+        with closing(
+            openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
+        ) as workbook:
+            sheet = workbook.active
+            if sheet is None:
+                raise TabularImportError("Aucune feuille trouvée dans le fichier Excel.", 400)
+            raw_rows: list[list[str]] = []
+            for idx, row in enumerate(sheet.iter_rows(values_only=True)):
+                if idx > MAX_TABULAR_ROWS + 1:
+                    raise TabularImportError(
+                        f"Le fichier dépasse la limite de {MAX_TABULAR_ROWS} lignes.", 413
+                    )
+                raw_rows.append([_cell_str(cell) for cell in row])
+    except TabularImportError:
+        raise
     except Exception as exc:
         raise TabularImportError("Fichier Excel (.xlsx) invalide ou corrompu.", 400) from exc
-    try:
-        sheet = workbook.active
-        if sheet is None:
-            raise TabularImportError("Aucune feuille trouvée dans le fichier Excel.", 400)
-        raw_rows: list[list[str]] = []
-        for idx, row in enumerate(sheet.iter_rows(values_only=True)):
-            if idx > MAX_TABULAR_ROWS + 1:
-                raise TabularImportError(
-                    f"Le fichier dépasse la limite de {MAX_TABULAR_ROWS} lignes.", 413
-                )
-            raw_rows.append([_cell_str(cell) for cell in row])
-    finally:
-        workbook.close()
     return _build_parsed_table(raw_rows)
 
 
@@ -355,12 +360,18 @@ def _build_parsed_table(raw_rows: list[list[str]]) -> ParsedTable:
         raise TabularImportError("Le fichier ne contient aucune ligne exploitable.", 400)
     raw_headers = non_empty[0]
     headers: list[str] = []
-    seen: dict[str, int] = {}
+    seen: set[str] = set()
+    next_number: dict[str, int] = {}
     for idx, header in enumerate(raw_headers):
         label = header.strip() or f"Colonne {idx + 1}"
-        count = seen.get(label, 0)
-        seen[label] = count + 1
-        headers.append(label if count == 0 else f"{label} ({count + 1})")
+        unique_label = label
+        number = next_number.get(label, 2)
+        while unique_label in seen:
+            unique_label = f"{label} ({number})"
+            number += 1
+        next_number[label] = number
+        seen.add(unique_label)
+        headers.append(unique_label)
     data_rows = non_empty[1:]
     if len(data_rows) > MAX_TABULAR_ROWS:
         raise TabularImportError(f"Le fichier dépasse la limite de {MAX_TABULAR_ROWS} lignes.", 413)
@@ -427,11 +438,11 @@ def _parse_price_cell(raw: str) -> Decimal | None:
         cleaned = cleaned.replace(",", ".")
     try:
         value = Decimal(cleaned)
+        if not value.is_finite() or value < 0:
+            return None
+        return value.quantize(Decimal("0.01"))
     except InvalidOperation:
         return None
-    if value < 0:
-        return None
-    return value.quantize(Decimal("0.01"))
 
 
 def _parse_bool_cell(raw: str) -> bool:

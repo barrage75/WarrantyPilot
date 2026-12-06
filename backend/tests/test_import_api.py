@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import struct
 import time
 import zipfile
 from collections.abc import Iterator
@@ -316,6 +317,41 @@ def test_batch_rejects_zip_path_traversal(tmp_path: Path) -> None:
             files=[("files", ("bad.zip", zip_buf.getvalue(), "application/zip"))],
         )
         assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("damage", ["encrypted", "deflate"])
+def test_batch_rejects_unreadable_zip_member(tmp_path: Path, damage: str) -> None:
+    filename = "facture.pdf"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(filename, b"%PDF-1.4")
+    data = bytearray(archive.getvalue())
+    if damage == "encrypted":
+        struct.pack_into("<H", data, 6, 1)
+        struct.pack_into("<H", data, data.index(b"PK\x01\x02") + 8, 1)
+    else:
+        data[30 + len(filename)] = 0xFF
+
+    with _client(tmp_path) as (client, _):
+        response = client.post(
+            "/api/import/invoices/batch",
+            files=[("files", ("invalid.zip", bytes(data), "application/zip"))],
+        )
+    assert response.status_code == 400, response.text
+
+
+def test_structured_document_without_facts_stays_pending(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, _):
+        response = client.post(
+            "/api/documents/upload",
+            files={"file": ("invoice.xml", b"<Invoice/>", "application/xml")},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["state"] == "pending_extraction"
+        assert result["facts"] == 0
+        detail = client.get(f"/api/documents/{result['document_id']}")
+        assert detail.json()["state"] == "pending_extraction"
 
 
 def test_production_workspace_import_rbac_and_manufacturers(tmp_path: Path) -> None:
