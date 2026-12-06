@@ -91,21 +91,8 @@ def _collect_checksums(root: Path) -> dict[str, str]:
 def rotate_backups(backup_dir: Path, keep: int = 14) -> list[Path]:
     if keep < 1:
         raise BackupError("Retention count must be at least 1")
-    if not backup_dir.is_dir():
-        return []
-    archives = sorted(
-        (
-            path
-            for path in backup_dir.iterdir()
-            if path.is_file()
-            and path.name.startswith(BACKUP_PREFIX)
-            and path.name.endswith(BACKUP_SUFFIX)
-        ),
-        key=lambda p: p.name,
-        reverse=True,
-    )
     removed: list[Path] = []
-    for stale in archives[keep:]:
+    for stale in list_backups(backup_dir)[keep:]:
         stale.unlink(missing_ok=True)
         removed.append(stale)
     return removed
@@ -125,11 +112,14 @@ def create_backup(
     backup_dir.mkdir(parents=True, exist_ok=True)
     now = datetime.now(UTC)
     stamp = now.strftime("%Y%m%d-%H%M%S")
-    archive_path = backup_dir / f"{BACKUP_PREFIX}{stamp}{BACKUP_SUFFIX}"
-    counter = 1
-    while archive_path.exists():
-        archive_path = backup_dir / f"{BACKUP_PREFIX}{stamp}-{counter}{BACKUP_SUFFIX}"
-        counter += 1
+    counters = (
+        count
+        for existing, count, _ in map(_backup_order, list_backups(backup_dir))
+        if existing == stamp
+    )
+    counter = max(counters, default=-1) + 1
+    suffix = f"-{counter}" if counter else ""
+    archive_path = backup_dir / f"{BACKUP_PREFIX}{stamp}{suffix}{BACKUP_SUFFIX}"
 
     with tempfile.TemporaryDirectory(prefix="wp-backup-") as tmp:
         stage = Path(tmp)
@@ -317,18 +307,24 @@ def restore_backup(
 
         staged_archives = stage / "journal-archive"
         archive_dest = settings.journal_archive_dir.expanduser()
+        if archive_dest.exists():
+            shutil.rmtree(archive_dest)
         if staged_archives.is_dir():
-            if archive_dest.exists():
-                shutil.rmtree(archive_dest)
             _copy_tree(staged_archives, archive_dest)
 
         staged_ledger = stage / "email_sent.jsonl"
+        ledger_dest = settings.email_sent_ledger_path.expanduser()
         if staged_ledger.is_file():
-            _atomic_copy(staged_ledger, settings.email_sent_ledger_path.expanduser())
+            _atomic_copy(staged_ledger, ledger_dest)
+        else:
+            ledger_dest.unlink(missing_ok=True)
 
         staged_outbox = stage / "followup.sqlite3"
+        outbox_dest = settings.followup_outbox_path.expanduser()
         if staged_outbox.is_file():
-            _atomic_copy(staged_outbox, settings.followup_outbox_path.expanduser())
+            _atomic_copy(staged_outbox, outbox_dest)
+        else:
+            outbox_dest.unlink(missing_ok=True)
 
         staged_browser = stage / "browser"
         if browser_runtime_dir is not None and staged_browser.is_dir():
@@ -362,6 +358,13 @@ def restore_backup(
     )
 
 
+def _backup_order(path: Path) -> tuple[str, int, str]:
+    name = path.name.removeprefix(BACKUP_PREFIX).removesuffix(BACKUP_SUFFIX)
+    stamp = name[:15]
+    counter = name[15:].removeprefix("-")
+    return stamp, int(counter) if counter.isascii() and counter.isdecimal() else 0, name
+
+
 def list_backups(backup_dir: Path) -> list[Path]:
     if not backup_dir.is_dir():
         return []
@@ -373,7 +376,7 @@ def list_backups(backup_dir: Path) -> list[Path]:
             and path.name.startswith(BACKUP_PREFIX)
             and path.name.endswith(BACKUP_SUFFIX)
         ),
-        key=lambda p: p.name,
+        key=_backup_order,
         reverse=True,
     )
 

@@ -30,6 +30,8 @@ services:
 
   backup:
     image: warrantypilot:latest
+    healthcheck:
+      disable: true
     restart: unless-stopped
     depends_on:
       app:

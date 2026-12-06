@@ -13,13 +13,14 @@ L'image inclut tout ce dont Warranty a besoin : l'interface web compilée, le se
 Au premier accès dans le navigateur, Warranty affiche l'écran **« Créer votre espace »** :
 1. Renseignez le nom de votre entreprise, son domaine e-mail (ex. `votre-entreprise.fr`), le SIREN (facultatif) et les identifiants du premier administrateur.
 2. Collez la clé d'installation **`WP_SETUP_KEY`** (générée dans `.env` ou vos secrets hébergeur).
-3. Une fois l'espace créé, retirez `WP_SETUP_KEY` de `.env` (ou des secrets hébergeur) et conservez précieusement `WP_JOURNAL_ANCHOR_KEY`. Pour les détails sur la gestion des comptes réels, voir `docs/PRODUCTION_WORKSPACE.md`.
+3. Une fois l'espace créé, retirez `WP_SETUP_KEY` de `.env` (ou des secrets hébergeur), puis relancez la commande de démarrage pour appliquer la modification. Conservez précieusement `WP_JOURNAL_ANCHOR_KEY`. Pour les détails sur la gestion des comptes réels, voir [PRODUCTION_WORKSPACE.md](PRODUCTION_WORKSPACE.md).
 
 Toutes les données persistantes vivent dans le volume `/data` :
 - Base SQLite : `/data/warrantypilot.db`
 - Ancres cryptographiques du journal : `/data/anchors/anchors.jsonl`
 - Archives du journal : `/data/journal-archive/`
 - Captures navigateur : `/data/browser/`
+- Documents déposés ou reçus par e-mail : `/data/documents/`
 - Sauvegardes automatiques : `/data/backups/`
 
 ---
@@ -128,15 +129,18 @@ Le script vérifie/installe Docker, génère `.env` (`chmod 600`) avec `WP_SETUP
 ## Sauvegardes et restauration
 
 ### Sauvegarde automatique quotidienne
-Les fichiers `docker-compose.yml` et `docker-compose.local.yml` incluent un service `backup` qui crée automatiquement une archive compressée chaque jour dans `/data/backups/` et conserve les **14 derniers jours** (configurable via `WP_BACKUP_RETENTION` et `WP_BACKUP_INTERVAL_SECONDS`).
+Les fichiers `docker-compose.yml` et `docker-compose.local.yml` incluent un service `backup` qui crée automatiquement une archive compressée chaque jour dans `/data/backups/` et conserve les **14 dernières archives** (configurable via `WP_BACKUP_RETENTION` et `WP_BACKUP_INTERVAL_SECONDS`).
+L'archive couvre la base, le journal, le suivi et les captures navigateur. Sauvegardez également le reste du volume, notamment `/data/documents/` et les Maildir si vous les utilisez.
+
+Dans les commandes suivantes, utilisez `docker compose -f docker-compose.local.yml` à la place de `docker compose` pour une installation locale.
 
 ### Sauvegarde manuelle
 ```bash
 # Serveur en ligne
-docker compose exec app python -m app.core.backup create
+docker compose exec app python -m app.core.backup create --browser-dir /data/browser
 
 # Installation locale entreprise
-docker compose -f docker-compose.local.yml exec app python -m app.core.backup create
+docker compose -f docker-compose.local.yml exec app python -m app.core.backup create --browser-dir /data/browser
 ```
 
 ### Lister les sauvegardes disponibles
@@ -154,14 +158,14 @@ Conservez également une copie sécurisée de votre fichier `.env` (en particuli
 La commande `restore` vérifie l'empreinte SHA-256 de chaque fichier et contrôle **l'intégrité complète de la chaîne du journal et de ses ancres** avant et après restauration :
 
 ```bash
-# 1. Arrêter temporairement le service web (facultatif mais recommandé)
-docker compose stop app
+# 1. Arrêter le service web et les sauvegardes automatiques avant de remplacer les fichiers
+docker compose stop app backup
 
 # 2. Restaurer et vérifier automatiquement le journal
-docker compose run --rm app python -m app.core.backup restore /data/backups/warranty-backup-YYYYMMDD-HHMMSS.tar.gz
+docker compose run --rm --no-deps --entrypoint python app -m app.core.backup restore /data/backups/warranty-backup-YYYYMMDD-HHMMSS.tar.gz --browser-dir /data/browser
 
 # 3. Redémarrer
-docker compose start app
+docker compose start app backup
 ```
 
 Pour simplement vérifier une archive sans rien modifier :
@@ -173,7 +177,7 @@ docker compose exec app python -m app.core.backup verify /data/backups/warranty-
 
 ## Sécurité en production
 
-- **Refus des clés de démonstration** : dès que `WP_MODE=production` / `WP_ENV=production`, Warranty refuse de démarrer si `WP_JOURNAL_ANCHOR_KEY` (32 caractères min.), `WP_SECRET_KEY` ou `WP_SETUP_KEY` (32 caractères min.) utilise une valeur par défaut ou trop courte, ou si la base contient des données de démonstration.
+- **Refus des clés de démonstration** : en mode production, Warranty exige une clé du journal privée (32 caractères min.), refuse les valeurs de démo de `WP_SECRET_KEY` et refuse une base de démonstration. `WP_SETUP_KEY` (32 caractères min.) est nécessaire au premier lancement uniquement. Utilisez une clé privée de 32 caractères min. pour `WP_SECRET_KEY` si vous enregistrez des identifiants de messagerie.
 - **CORS et hôtes autorisés** : dérivés automatiquement de `WP_DOMAIN` et `WP_PUBLIC_URL`.
 - **Cookies sécurisés** : `HttpOnly`, `SameSite=Strict`, et `Secure` activé par défaut en production (`WP_COOKIE_SECURE=true`).
 - **En-têtes de sécurité** : `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` et `Strict-Transport-Security` (en HTTPS) sont envoyés automatiquement.

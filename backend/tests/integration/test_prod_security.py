@@ -56,6 +56,17 @@ def test_prod_rejects_default_secret_key_and_dev_password(tmp_path: Path) -> Non
     assert_secure_configuration(dev)
 
 
+def test_example_env_uses_mode_specific_storage(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = Path(__file__).resolve().parents[3] / ".env.example"
+    monkeypatch.delenv("WP_DATABASE_URL", raising=False)
+    monkeypatch.delenv("WP_ANCHOR_FILE", raising=False)
+    for mode, directory in [("demo", "runtime"), ("production", "runtime/production")]:
+        monkeypatch.setenv("WP_MODE", mode)
+        settings = AppSettings(_env_file=example)
+        assert settings.database_url == f"sqlite:///{directory}/warrantypilot.db"
+        assert settings.anchor_file == Path(directory) / "anchors" / "anchors.jsonl"
+
+
 def test_cors_and_trusted_hosts_derived_from_domain(tmp_path: Path) -> None:
     settings = _prod_settings(
         tmp_path,
