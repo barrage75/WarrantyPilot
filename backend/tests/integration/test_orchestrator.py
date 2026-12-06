@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from sqlalchemy import select, update
 
 from app.contracts.enums import CaseStatus, Channel, EventType, RealityBadge, VerdictValue
@@ -293,6 +295,7 @@ async def test_missing_channel_adapter_records_failure_without_raising(
 
 async def test_browser_adapter_uses_verdict_channel_and_url(session_factory, app_settings) -> None:
     case, person_id = create_case(session_factory)
+    app_settings = app_settings.model_copy(update={"demo_today": date(2020, 1, 1)})
     verdict = Verdict(
         value=VerdictValue.COVERED,
         channel=Channel.BROWSER_PORTAL,
@@ -318,6 +321,10 @@ async def test_browser_adapter_uses_verdict_channel_and_url(session_factory, app
     assert action["channel"] == Channel.BROWSER_PORTAL.value
     assert action["kind"] == "portal_claim"
     assert action["payload"]["url"] == "http://localhost:8100/claim"
+    assert (
+        action["payload"]["portal_claim"]["availability_date"]
+        == (date.today() + timedelta(days=1)).isoformat()
+    )
 
 
 async def test_case_channel_is_used_when_verdict_channel_is_missing(

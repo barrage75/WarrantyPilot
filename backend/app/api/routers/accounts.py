@@ -298,7 +298,7 @@ def update_password(
     response.delete_cookie(
         SESSION_COOKIE,
         path="/api",
-        secure=settings.secure_cookies,
+        secure=settings.effective_cookie_secure(),
         httponly=True,
         samesite="strict",
     )

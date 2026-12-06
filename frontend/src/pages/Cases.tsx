@@ -68,7 +68,9 @@ function BrowserStep({ payload }: { payload: Record<string, unknown> }) {
  const screenshotUrl = typeof payload.screenshot_url === "string" ? payload.screenshot_url : undefined;
  const text = typeof payload.text === "string" ? payload.text : "";
  const engine = typeof payload.engine === "string" ? payload.engine : text.match(/^\[([a-z_]+)\]\s*/i)?.[1];
- const description = text.replace(/^\[[a-z_]+\]\s*/i, "");
+ const description = payload.error === "step_journal_failed"
+  ? t("browserStepJournalError")
+  : text.replace(/^\[[a-z_]+\]\s*/i, "");
  const engineLabel = engine ? t("technical:" + engine, { defaultValue: "" }) : "";
  const screenshotAlt = t("screenshotAlt");
  return <div className="mt-2 space-y-1 text-sm">{!isTechnicalValue(description) && <p>{engineLabel && <span className="font-medium">{engineLabel} · </span>}{description || "—"}</p>}{number && !isTechnicalValue(number) && <p className="font-semibold text-ink">{t("dellCase", { number })}</p>}{screenshotUrl && <><button type="button" aria-label={t("expandScreenshot")} className="block max-w-full cursor-zoom-in" onClick={() => setExpanded(true)}><img src={screenshotUrl} alt={screenshotAlt} className="max-h-64 max-w-full rounded border border-line object-contain"/></button><Dialog open={expanded} onOpenChange={setExpanded}><DialogContent className="w-auto max-w-[95vw] p-4" onOpenAutoFocus={event => { event.preventDefault(); closeButton.current?.focus(); }}><div className="flex items-center justify-between gap-4"><DialogTitle>{t("screenshot")}</DialogTitle><DialogClose ref={closeButton} autoFocus className="rounded border border-line px-3 py-1 text-sm">{t("close")}</DialogClose></div><DialogDescription className="sr-only">{screenshotAlt}</DialogDescription><img src={screenshotUrl} alt={screenshotAlt} className="max-h-[85vh] max-w-[90vw] rounded object-contain"/></DialogContent></Dialog></>}{((engine && !engineLabel) || Object.entries(payload).some(([key, value]) => isTechnicalField(key) || isTechnicalValue(value))) && <TechnicalDetails value={payload}/>}</div>;

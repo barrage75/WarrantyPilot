@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from app.actions.browser.drivers.base import CONFIRMATION_MARKER, PortalJob, PortalSubmission
-from app.actions.browser.errors import PortalError, PortalErrorCode
+from app.actions.browser.errors import PortalError, PortalErrorCode, StepJournalError
 
 # Defence in depth: Chromium cannot resolve any host except the loopback ones.
 HOST_RESOLVER_RULES = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
@@ -142,8 +142,15 @@ class GuardedBrowser:
         number = str(await locator.first.get_attribute("data-case-number") or "").strip()
         if not CASE_NUMBER_RE.match(number) or not url.rstrip("/").endswith(number):
             raise PortalError(PortalErrorCode.CASE_NUMBER_MISSING, f"unexpected number {number!r}")
-        path = await self.step(f"Dossier Dell créé : {number}", "confirmation")
-        return PortalSubmission(case_number=number, url=url, screenshot_path=path)
+        path = await self.screenshot("confirmation")
+        journal_error = None
+        try:
+            await self.job.reporter.step(f"Dossier Dell créé : {number}", path)
+        except StepJournalError as exc:
+            journal_error = exc.code.value
+        return PortalSubmission(
+            case_number=number, url=url, screenshot_path=path, journal_error=journal_error
+        )
 
 
 @asynccontextmanager

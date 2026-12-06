@@ -85,7 +85,7 @@ def issue_session(
         max_age=settings.session_ttl_hours * 3600,
         httponly=True,
         samesite="strict",
-        secure=settings.secure_cookies,
+        secure=settings.effective_cookie_secure(),
         path="/api",
     )
     return SessionInfo(
@@ -114,7 +114,7 @@ def logout(
         path="/api",
         httponly=True,
         samesite="strict",
-        secure=settings.secure_cookies,
+        secure=settings.effective_cookie_secure(),
     )
     return response
 

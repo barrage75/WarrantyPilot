@@ -1,18 +1,18 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
 from typing import Any, cast
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.engine import Engine, ScalarResult
 from sqlalchemy.orm import Session, sessionmaker
@@ -23,6 +23,7 @@ from app.actions.browser.adapter import (
     current_browser_action,
     current_browser_case_number,
 )
+from app.actions.browser.errors import StepJournalError
 from app.actions.browser.settings import BrowserSettings
 from app.actions.email.adapter import build_email_adapters
 from app.actions.email.ledger import ActionResultsLedger, JsonlSentLedger
@@ -46,6 +47,7 @@ from app.api.routers import (
     health,
     intake,
     journal,
+    manufacturers,
     notifications,
     overview,
     purchase_guard,
@@ -54,7 +56,7 @@ from app.api.routers import (
     settings,
 )
 from app.api.routers.followup import run_followup_tick
-from app.api.security import origin_guard_and_anchor
+from app.api.security import origin_guard_and_anchor, security_headers_middleware
 from app.contracts.enums import ActionResultStatus, Channel, EventType
 from app.contracts.interfaces import ActionAdapter
 from app.contracts.models import Case, Settings
@@ -64,7 +66,7 @@ from app.core.settings import AppSettings, assert_secure_configuration, get_sett
 from app.core.settings_store import read_settings
 from app.core.status import recover_interrupted_sends
 from app.core.tables import action_results, actions, events
-from app.core.workspace import assert_workspace_configuration
+from app.core.workspace import DEMO_COMPANY, assert_workspace_configuration
 from app.followup.composite import CompositeFollowUp
 from app.followup.portal import DellPortalFollowUp, PortalReference
 from app.followup.reminders import ReminderOutbox, ReminderPlanner, ReminderScheduler
@@ -77,7 +79,7 @@ logger = logging.getLogger(__name__)
 
 def _browser_step_recorder(
     session_factory: sessionmaker[Session],
-) -> Callable[[str, str | None], None]:
+) -> Callable[[str, str | None], Awaitable[None]]:
     def record(text: str, screenshot_path: str | None) -> None:
         action = current_browser_action()
         if action is None:
@@ -115,7 +117,19 @@ def _browser_step_recorder(
                 payload=payload,
             )
 
-    return record
+    async def persist(text: str, screenshot_path: str | None) -> None:
+        write = asyncio.create_task(asyncio.to_thread(record, text, screenshot_path))
+        try:
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                await write
+                raise
+        except Exception as exc:
+            logger.exception("Could not persist browser action step")
+            raise StepJournalError() from exc
+
+    return persist
 
 
 def _build_mail_transport(app_settings: AppSettings) -> MailTransport:
@@ -296,6 +310,7 @@ def create_app(
                 "extractor": ExtractorRegistry(),
                 "rules_engine": DeterministicRulesEngine(
                     today=lambda: active_settings.today,
+                    company_name=DEMO_COMPANY if active_settings.demo_mode else None,
                     classifier=KeywordIncidentClassifier(),
                 ),
                 "rules": load_rules(DEFAULT_RULES_DIR),
@@ -337,7 +352,9 @@ def create_app(
 
     configured_settings = app_settings or get_settings()
     assert_secure_configuration(configured_settings)
-    docs_enabled = not configured_settings.secure_cookies
+    docs_enabled = (
+        configured_settings.environment == "dev" and not configured_settings.is_production
+    )
     application = FastAPI(
         title="WarrantyPilot API",
         version="0.1.0",
@@ -349,7 +366,6 @@ def create_app(
     application.state.app_settings = configured_settings
     application.state.session_factory = active_session_factory
     application.state.chat_conversations = {}
-    application.state.chat_owners = {}
     application.state.scans = {}
     application.state.scan_tasks = set()
     if configured_settings.is_production:
@@ -362,20 +378,23 @@ def create_app(
 
         application.include_router(accounts.router, prefix="/api")
     application.middleware("http")(origin_guard_and_anchor)
+    application.middleware("http")(security_headers_middleware)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=configured_settings.cors_origins,
+        allow_origins=configured_settings.effective_cors_origins(),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     application.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=configured_settings.trusted_hosts
+        TrustedHostMiddleware, allowed_hosts=configured_settings.effective_trusted_hosts()
     )
+    application.include_router(health.router, include_in_schema=False)
     for public_router in (health.router, auth.router):
         application.include_router(public_router, prefix="/api")
     for api_router in (
         overview.router,
+        manufacturers.router,
         intake.router,
         cases.router,
         followup.router,
@@ -395,7 +414,27 @@ def create_app(
         application.include_router(
             demo.router, prefix="/api", dependencies=[Depends(require_session)]
         )
+    _mount_frontend_dist(application, configured_settings.frontend_dist_dir)
     return application
+
+
+def _mount_frontend_dist(application: FastAPI, dist_dir: Path | None) -> None:
+    if dist_dir is None:
+        return
+    resolved_root = dist_dir.expanduser().resolve()
+    index_file = resolved_root / "index.html"
+    if not index_file.is_file():
+        return
+
+    @application.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str) -> Response:
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path:
+            candidate = (resolved_root / full_path).resolve()
+            if candidate.is_relative_to(resolved_root) and candidate.is_file():
+                return FileResponse(candidate)
+        return FileResponse(index_file)
 
 
 app = create_app()

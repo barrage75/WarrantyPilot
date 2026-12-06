@@ -8,6 +8,7 @@
   "aiDisclosure": "This conversation is assisted by artificial intelligence. Every warranty decision remains subject to human validation.",
   "identifiedCreated": "I identified {{equipment}} and created the warranty case.",
   "equipmentQuestion": "Which equipment is affected?",
+  "serialQuestion": "What is the serial number of the affected equipment?",
   "equipment": "Equipment identified: {{equipment}}",
   "clarification": "Clarifying question",
   "viewCase": "Open created case #{{id}}",

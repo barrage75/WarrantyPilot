@@ -28,7 +28,9 @@ export default function Chat() {
    setReply(response); setText("");
   } catch (reason) { setError(reason ?? true); } finally { setBusy(false); }
  }
- const questions = reply?.clarifying_questions?.length ? reply.clarifying_questions : reply?.questions ?? [];
+ const questions = reply?.message?.textKey === "serialQuestion"
+  ? [t("serialQuestion")]
+  : reply?.clarifying_questions?.length ? reply.clarifying_questions : reply?.questions ?? [];
  const equipment = reply?.identified_equipment ?? reply?.equipment;
  return <div className="mx-auto min-w-0 max-w-4xl space-y-6"><header><h1 className="text-4xl font-bold tracking-tight">{t("title")}</h1><p className="mt-2 text-muted">{t("subtitle")}</p></header><Tile className="min-w-0 space-y-5 p-5 hover:translate-y-0 hover:shadow-none sm:p-8">
  {conversation && <p role="note" aria-label={t("aiNotice")} className="flex items-start gap-3 rounded-2xl bg-accent/5 p-4 text-sm text-ink"><ShieldCheck className="mt-0.5 shrink-0 text-accent" size={20} strokeWidth={1.75} aria-hidden="true"/>{conversation.disclosure_key ? t(conversation.disclosure_key, { defaultValue: conversation.disclosure_text }) : conversation.disclosure_text}</p>}

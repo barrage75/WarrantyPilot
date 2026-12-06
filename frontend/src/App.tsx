@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import * as Popover from "@radix-ui/react-popover";
-import { BarChart3, ChevronDown, FileText, FlaskConical, Folder, History, Home as HomeIcon, Laptop, MessageSquareWarning, Pause, Play, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { BarChart3, BookOpen, ChevronDown, FileText, FlaskConical, Folder, History, Home as HomeIcon, Laptop, MessageSquareWarning, Pause, Play, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { useAgentStatus, useToggleAgent, useJournal } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
@@ -25,10 +25,12 @@ const Settings = lazy(() => import("./pages/Settings"));
 const Demo = lazy(() => import("./pages/Demo"));
 const Journal = lazy(() => import("./pages/Journal"));
 const Account = lazy(() => import("./pages/Account"));
+const Manufacturers = lazy(() => import("./pages/Manufacturers"));
 const pages = [
  ["home", "/", HomeIcon], ["parc", "/parc", Laptop], ["cases", "/cases", Folder],
  ["chat", "/chat", MessageSquareWarning], ["documents", "/documents", FileText],
  ["dashboard", "/dashboard", BarChart3], ["purchaseGuard", "/purchase-guard", ShieldCheck],
+ ["manufacturers", "/manufacturers", BookOpen],
  ["settings", "/settings", SettingsIcon], ["demo", "/demo", FlaskConical], ["journal", "/journal", History],
 ] as const;
 const adminPages = new Set<string>(["/settings", "/demo"]);
@@ -81,5 +83,6 @@ function Shell() {
  {isAdmin && <Route path="/settings" element={<Settings/>}/>}
  {isAdmin && !user?.workspace && <Route path="/demo" element={<Demo/>}/>}
  {user?.workspace && <Route path="/account" element={<Account/>}/>}<Route path="/journal" element={<Journal/>}/>
+ <Route path="/manufacturers" element={<Manufacturers/>}/>
  <Route path="*" element={<h1>{t("notFound")}</h1>}/></Routes></Suspense></main><Toaster richColors/></div></BrowserRouter>;
 }

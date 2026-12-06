@@ -1,0 +1,18 @@
+rules: []
+catalogue:
+  id: epson
+  brand: "Epson"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["WorkForce Pro","WorkForce","EcoTank"]
+  products:
+    - {name: "WorkForce Pro WF-C5890DWF", months: 12, source_url: "https://www.epson.fr/fr_FR/produits/imprimantes/inkjet/imprimantes-jet-d'encre-d%E2%80%99entreprise/workforce-pro-wf-c5890dwf-printer/p/34380", match: ["WF-C5890DWF"]}
+  proof: {fields: ["purchase_date"], source_url: "https://epsonemear.a.bigcontent.io/v1/static/epson_commercial_warranty"}
+  exclusions: {fields: ["misuse","non_certified_accessory"], source_url: "https://epsonemear.a.bigcontent.io/v1/static/epson_commercial_warranty"}
+  extensions:
+    - {value: "Epson CoverPlus", source_url: "https://www.epson.fr/fr_FR/coverplus"}
+  portal: {value: "https://www.epson.fr/fr_FR/support", source_url: "https://www.epson.fr/fr_FR/support"}
+  form: {value: "https://www.epson.fr/fr_FR/contactus", source_url: "https://www.epson.fr/fr_FR/contactus"}
+  email: null
+  phone: {value: "09 74 75 04 04", source_url: "https://www.epson.fr/fr_FR/contactus"}

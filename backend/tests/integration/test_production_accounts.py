@@ -40,8 +40,11 @@ def production(app_settings, db_engine, monkeypatch, tmp_path):
             "mode": "production",
             "setup_key": secrets.token_urlsafe(32),
             "journal_anchor_key": secrets.token_urlsafe(32),
+            "secret_key": secrets.token_urlsafe(32),
             "email_sender": "",
-            "cors_origins": ["https://testserver"],
+            "cors_origins": [],
+            "public_url": "https://testserver",
+            "domain": "testserver",
         }
     )
     return create_app(settings.model_validate(settings.model_dump()), db_engine), settings.setup_key
@@ -64,6 +67,8 @@ def test_production_bootstrap_and_existing_sessions(production, session_factory)
     application, key = production
     with TestClient(application, base_url="https://testserver") as admin:
         assert admin.get("/docs").status_code == 404
+        assert admin.get("/health").headers["strict-transport-security"].startswith("max-age=")
+        assert admin.get("/health", headers={"Host": "untrusted.example"}).status_code == 400
         assert admin.get("/api/auth/people").status_code == 409
         assert admin.get("/api/auth/workspace").json() == {"setup_required": True}
         assert admin.post("/api/auth/workspace", json=setup_body("invalid")).status_code == 403
@@ -293,6 +298,9 @@ def test_production_rejects_demo_database_and_insecure_configuration(production,
     settings = application.state.app_settings
     for overrides in [
         {"journal_anchor_key": "local-dev-only-change-me"},
+        {"secret_key": "change-me"},
+        {"cookie_secure": False},
+        {"public_url": "http://testserver"},
         {"cors_origins": ["http://testserver"]},
         {"trusted_hosts": ["*"]},
     ]:
