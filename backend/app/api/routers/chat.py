@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
@@ -16,7 +17,7 @@ from app.contracts.enums import EventType, IncidentReportedVia
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
-from app.intake.reporting import SERIAL_QUESTION, FailureReport, report_failure
+from app.intake.reporting import SERIAL_QUESTION, FailureReport, SerialClarification, report_failure
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -34,6 +35,13 @@ class ChatMessage(BaseModel):
     text: str | None = None
     text_key: str | None = Field(default=None, alias="textKey")
     text_params: dict[str, str] | None = Field(default=None, alias="textParams")
+
+
+@dataclass
+class ConversationState:
+    messages: list[ChatMessage]
+    pending_serials: dict[UUID, SerialClarification] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class ChatConversation(BaseModel):
@@ -76,14 +84,20 @@ class ChatLLM(Protocol):
     ) -> str: ...
 
 
-def _report_chat_failure(session: Session, body: ChatMessageRequest) -> FailureReport:
+def _report_chat_failure(
+    session: Session, body: ChatMessageRequest, pending_serial: SerialClarification | None
+) -> FailureReport:
     if (
         session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
         is None
     ):
         raise HTTPException(status_code=404, detail="Reporter not found")
     result = report_failure(
-        session, body.reporter_id, body.text, reported_via=IncidentReportedVia.CHAT
+        session,
+        body.reporter_id,
+        body.text,
+        reported_via=IncidentReportedVia.CHAT,
+        pending_serial=pending_serial,
     )
     session.commit()
     return result
@@ -96,8 +110,8 @@ def start_conversation(
 ) -> ChatConversation:
     conversation_id = str(uuid4())
     messages = [ChatMessage(id=str(uuid4()), role="assistant", text_key="greeting")]
-    conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
-    conversations[conversation_id] = messages
+    conversations: dict[str, ConversationState] = request.app.state.chat_conversations
+    conversations[conversation_id] = ConversationState(messages)
     append_event(
         session,
         EventType.CHAT_DISCLOSURE,
@@ -127,12 +141,20 @@ async def send_message(
     session: Session = Depends(get_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> ChatReply:
-    conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
-    messages = conversations.get(conversation_id)
-    if messages is None:
+    conversations: dict[str, ConversationState] = request.app.state.chat_conversations
+    conversation = conversations.get(conversation_id)
+    if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    result = await asyncio.to_thread(_report_chat_failure, session, body)
-    messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
+    messages = conversation.messages
+    async with conversation.lock:
+        result = await asyncio.to_thread(
+            _report_chat_failure, session, body, conversation.pending_serials.get(body.reporter_id)
+        )
+        if result.serial_clarification is None:
+            conversation.pending_serials.pop(body.reporter_id, None)
+        else:
+            conversation.pending_serials[body.reporter_id] = result.serial_clarification
+        messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
     case_id = result.case_id
     equipment_label = result.equipment_label
     questions = result.questions

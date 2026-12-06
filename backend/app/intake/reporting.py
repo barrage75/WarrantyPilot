@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from sqlalchemy import insert, select
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
 from app.contracts.enums import (
@@ -22,12 +23,19 @@ SERIAL_QUESTION = "Quel est le numéro de série de l’équipement concerné ?"
 
 
 @dataclass(frozen=True)
+class SerialClarification:
+    description: str
+    candidate_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class FailureReport:
     case_id: str | None
     incident_id: str | None
     equipment_id: str | None
     equipment_label: str | None
     questions: list[str]
+    serial_clarification: SerialClarification | None = None
 
 
 def _equipment_category(text: str) -> str | None:
@@ -71,6 +79,27 @@ def _contains_service_tag(folded_text: str, serial: object) -> bool:
     return len(normalized) >= 6 and _contains_word(folded_text, normalized)
 
 
+def _find_candidates(
+    rows: list[RowMapping], reporter_id: UUID, text: str
+) -> tuple[list[RowMapping], bool]:
+    folded_text = text.casefold()
+    reporter_rows = [row for row in rows if str(row["assigned_to"]) == str(reporter_id)]
+    models = _named_models(folded_text, {str(row["model"]).casefold() for row in rows})
+    model_matches = [row for row in rows if str(row["model"]).casefold() in models]
+    serial_matches = [
+        row for row in model_matches or rows if _contains_service_tag(folded_text, row["serial"])
+    ]
+    if model_matches:
+        own_model_matches = [row for row in model_matches if row in reporter_rows]
+        return serial_matches or (
+            own_model_matches if len(models) == 1 else []
+        ) or model_matches, True
+    if serial_matches:
+        return serial_matches, False
+    category = _equipment_category(text)
+    return [row for row in reporter_rows if category is None or row["category"] == category], False
+
+
 def report_failure(
     session: Session,
     reporter_id: UUID,
@@ -79,6 +108,7 @@ def report_failure(
     reported_via: IncidentReportedVia,
     create_unidentified: bool = False,
     badge: RealityBadge = RealityBadge.SIMULATED,
+    pending_serial: SerialClarification | None = None,
 ) -> FailureReport:
     if reported_via not in {IncidentReportedVia.CHAT, IncidentReportedVia.EMAIL}:
         raise ValueError("Unsupported reporting channel")
@@ -96,34 +126,31 @@ def report_failure(
         .mappings()
         .all()
     )
-    folded_text = text.casefold()
-    reporter_rows = [row for row in rows if str(row["assigned_to"]) == str(reporter_id)]
-    models = _named_models(folded_text, {str(row["model"]).casefold() for row in rows})
-    model_matches = [row for row in rows if str(row["model"]).casefold() in models]
-    serial_matches = [
-        row for row in model_matches or rows if _contains_service_tag(folded_text, row["serial"])
-    ]
-    if model_matches:
-        own_model_matches = [row for row in model_matches if row in reporter_rows]
-        candidates = (
-            serial_matches or (own_model_matches if len(models) == 1 else []) or model_matches
-        )
-    elif serial_matches:
-        candidates = serial_matches
-    else:
-        category = _equipment_category(text)
+    description = text.strip()
+    if pending_serial is not None:
         candidates = [
-            row for row in reporter_rows if category is None or row["category"] == category
+            row
+            for row in rows
+            if row["id"] in pending_serial.candidate_ids
+            and str(row["serial"] or "").strip().casefold() == description.casefold()
         ]
+        description = pending_serial.description
+        named_model = True
+    else:
+        candidates, named_model = _find_candidates(list(rows), reporter_id, text)
     questions: list[str] = []
+    serial_clarification = None
     identified = None
     incident_id: UUID | None = None
     case_id: str | None = None
     if len(candidates) != 1:
-        if not candidates:
-            questions = ["Quel équipement est concerné ?"]
-        elif models:
+        if named_model:
             questions = [SERIAL_QUESTION]
+            serial_clarification = pending_serial or SerialClarification(
+                description=description, candidate_ids=tuple(row["id"] for row in candidates)
+            )
+        elif not candidates:
+            questions = ["Quel équipement est concerné ?"]
         else:
             labels = ", ".join(f"{row['brand']} {row['model']}" for row in candidates)
             questions = [f"Quel équipement est concerné parmi {labels} ?"]
@@ -138,7 +165,7 @@ def report_failure(
                 kind=IncidentKind.FAILURE.value,
                 reporter_id=str(reporter_id),
                 equipment_id=identified["id"] if identified is not None else None,
-                description=text.strip(),
+                description=description,
                 reported_via=reported_via.value,
                 created_at=created_at.isoformat(),
             )
@@ -188,4 +215,5 @@ def report_failure(
         equipment_id=str(identified["id"]) if identified is not None else None,
         equipment_label=equipment_label,
         questions=questions,
+        serial_clarification=serial_clarification,
     )
