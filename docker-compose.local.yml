@@ -47,5 +47,15 @@ services:
     volumes:
       - warranty_data:/data
 
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama_models:/root/.ollama
+
 volumes:
   warranty_data:
+  ollama_models:

@@ -208,14 +208,16 @@ class IntakeService:
             text,
             has_invoice=bool(attachments),
             enable_mistral=production and accepted_domain,
+            enable_ollama=accepted_domain,
         )
         if classification.suspicious:
             return PreparedMessage({"state": "quarantined", "reason": "suspicious_body"}, [])
         if classification.kind == "invoice":
             return PreparedMessage({"state": "invoice", "rejected": rejected}, attachments)
         if classification.kind != "failure":
+            fallback = {"ai_fallback": True} if classification.ai_fallback else {}
             return PreparedMessage(
-                {"state": "ignored", "reason": "other", "rejected": rejected}, []
+                {"state": "ignored", "reason": "other", "rejected": rejected, **fallback}, []
             )
         if not accepted_domain:
             return PreparedMessage({"state": "ignored", "reason": "unknown_sender"}, [])

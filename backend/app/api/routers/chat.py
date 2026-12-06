@@ -17,7 +17,8 @@ from app.core.auth import Operator
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
-from app.ingestion.mistral_client import MistralClient, mistral_key
+from app.ingestion.mistral_client import MistralClient
+from app.ingestion.ollama_client import OllamaClient, text_engine
 from app.intake.reporting import SERIAL_QUESTION, FailureReport, SerialClarification, report_failure
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -26,6 +27,10 @@ logger = logging.getLogger(__name__)
 
 def rephrase_with_mistral(text: str) -> str:
     return MistralClient().rephrase(text)
+
+
+def rephrase_with_ollama(text: str) -> str:
+    return OllamaClient().rephrase(text)
 
 
 DISCLOSURE_TEXT = (
@@ -86,6 +91,7 @@ class ChatReply(BaseModel):
     identified_equipment: str | None = None
     questions: list[str] = Field(default_factory=list)
     clarifying_questions: list[str] = Field(default_factory=list)
+    ai_fallback: bool = False
 
 
 class ChatLLM(Protocol):
@@ -204,13 +210,15 @@ async def send_message(
         elif reply_text == SERIAL_QUESTION:
             reply_text_key = "serialQuestion"
     assistant: ChatLLM | None = request.app.state.services.get("chat_llm")
-    if (
-        reply_text_key != "serialQuestion"
-        and (production or assistant is not None)
-        and mistral_key()
-    ):
+    engine = text_engine()
+    if engine == "mistral" and not production and assistant is None:
+        engine = "rules"
+    ai_fallback = False
+    if reply_text_key != "serialQuestion" and engine != "rules":
         try:
-            if assistant is None:
+            if engine == "ollama":
+                reply_text = await asyncio.to_thread(rephrase_with_ollama, reply_text)
+            elif assistant is None:
                 reply_text = await asyncio.to_thread(rephrase_with_mistral, reply_text)
             else:
                 reply_text = await assistant.rephrase_reply(
@@ -220,7 +228,8 @@ async def send_message(
                     case_id=case_id,
                 )
         except Exception as exc:
-            logger.warning("Mistral chat rephrasing failed: %s", type(exc).__name__)
+            logger.warning("%s chat rephrasing failed: %s", engine, type(exc).__name__)
+            ai_fallback = engine == "ollama"
         else:
             reply_text_key = None
             reply_text_params = None
@@ -240,4 +249,5 @@ async def send_message(
         identified_equipment=equipment_label,
         questions=questions,
         clarifying_questions=questions,
+        ai_fallback=ai_fallback,
     )

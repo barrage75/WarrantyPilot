@@ -16,11 +16,20 @@ from app.ingestion.mistral_client import (
     MistralRequestError,
     mistral_key,
 )
+from app.ingestion.ollama_client import OllamaClient, OllamaRequestError, OllamaSettings
 
 router = APIRouter(prefix="/settings/ai", tags=["ai"], dependencies=[Depends(require_admin)])
 
-Engine = Literal["ocr", "classification", "chat", "hcompany"]
-State = Literal["configured", "missing_key", "production_only", "demo_only", "not_selected"]
+Engine = Literal["ocr", "classification", "chat", "hcompany", "ollama"]
+State = Literal[
+    "configured",
+    "missing_key",
+    "production_only",
+    "demo_only",
+    "not_selected",
+    "local_rules",
+    "mistral_preferred",
+]
 
 
 class EngineStatus(BaseModel):
@@ -42,6 +51,7 @@ def _browser_key(browser: BrowserSettings) -> str:
 @router.get("", response_model=list[EngineStatus])
 def engine_status(settings: AppSettings = Depends(get_app_settings)) -> list[EngineStatus]:
     mistral = bool(mistral_key())
+    ollama = OllamaSettings().configured
     browser = BrowserSettings.from_env()
     hcompany = bool(_browser_key(browser))
     mistral_state: State = "configured" if mistral else "missing_key"
@@ -54,11 +64,15 @@ def engine_status(settings: AppSettings = Depends(get_app_settings)) -> list[Eng
         browser_state = "not_selected"
     else:
         browser_state = "configured"
+    ollama_state: State = (
+        "mistral_preferred" if mistral else "configured" if ollama else "local_rules"
+    )
     return [
         EngineStatus(id="ocr", state=mistral_state, can_test=mistral),
         EngineStatus(id="classification", state=production_state, can_test=mistral),
         EngineStatus(id="chat", state=production_state, can_test=mistral),
         EngineStatus(id="hcompany", state=browser_state, can_test=hcompany),
+        EngineStatus(id="ollama", state=ollama_state, can_test=ollama),
     ]
 
 
@@ -105,6 +119,13 @@ def _test_hcompany(browser: BrowserSettings) -> TestResult:
 def test_engine(engine: Engine) -> TestResult:
     if engine == "hcompany":
         return _test_hcompany(BrowserSettings.from_env())
+    if engine == "ollama":
+        try:
+            ollama = OllamaClient()
+            result = ollama.rephrase("Which device is affected?")
+        except OllamaRequestError as exc:
+            return TestResult(ok=False, status=exc.status, message=str(exc))
+        return TestResult(ok=True, status=200, message=f"{ollama.model}: {result}")
     key = mistral_key()
     if not key:
         return TestResult(ok=False, message="Set MISTRAL_API_KEY in .env.")

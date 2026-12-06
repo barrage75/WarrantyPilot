@@ -2200,7 +2200,8 @@
                 "ocr",
                 "classification",
                 "chat",
-                "hcompany"
+                "hcompany",
+                "ollama"
               ],
               "type": "string",
               "title": "Engine"
@@ -3046,6 +3047,11 @@
             },
             "type": "array",
             "title": "Clarifying Questions"
+          },
+          "ai_fallback": {
+            "type": "boolean",
+            "title": "Ai Fallback",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -3548,7 +3554,8 @@
               "ocr",
               "classification",
               "chat",
-              "hcompany"
+              "hcompany",
+              "ollama"
             ],
             "title": "Id"
           },
@@ -3559,7 +3566,9 @@
               "missing_key",
               "production_only",
               "demo_only",
-              "not_selected"
+              "not_selected",
+              "local_rules",
+              "mistral_preferred"
             ],
             "title": "State"
           },

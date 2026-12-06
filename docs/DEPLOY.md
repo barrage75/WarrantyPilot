@@ -124,6 +124,45 @@ Le script vérifie/installe Docker, génère `.env` (`chmod 600`) avec `WP_SETUP
 
 > **Accès depuis le réseau local de l'entreprise** : les cookies de session de production exigent HTTPS sur une adresse autre que `localhost`. Pour exposer Warranty sur le réseau local, placez Caddy en façade avec HTTPS (voir Option 1) plutôt que de l'exposer en HTTP sur une IP réseau.
 
+## IA locale sans clé API (Ollama, facultatif)
+
+Sans `MISTRAL_API_KEY`, Warranty peut utiliser un modèle local pour compléter la
+classification des e-mails et reformuler les réponses du chat. Les règles
+prioritaires et contrôles des e-mails restent en place ; Ollama ne remplace ni
+l'OCR Mistral ni le moteur de décisions de garantie.
+
+Avec Docker Compose, ajoutez ces lignes à `.env` :
+
+```dotenv
+WP_OLLAMA_URL=http://ollama:11434
+WP_OLLAMA_MODEL=qwen2.5:0.5b
+```
+
+```bash
+docker compose --profile ollama up -d ollama
+docker compose --profile ollama exec ollama ollama pull qwen2.5:0.5b
+docker compose --profile ollama up -d --build
+```
+
+Pour l'installation locale (option 3), utilisez `docker compose -f docker-compose.local.yml`
+à la place de `docker compose` dans les trois commandes. Le profil est désactivé
+par défaut, les modèles sont conservés dans un volume et aucun port Ollama
+n'est publié. Prévoyez de la RAM et du disque supplémentaires pour le modèle.
+
+Sans Docker, installez et démarrez Ollama avec `OLLAMA_NO_CLOUD=1 ollama serve`,
+chargez le modèle avec `ollama pull qwen2.5:0.5b`, puis définissez
+`WP_OLLAMA_URL=http://localhost:11434` et `WP_OLLAMA_MODEL=qwen2.5:0.5b`
+dans l'environnement de Warranty ou son `.env`. Utilisez un serveur Ollama
+de confiance sur le réseau privé et un modèle local : le texte à classifier
+est transmis à ce serveur.
+
+Dans **Réglages → Intelligence artificielle**, le bouton **Tester Ollama**
+envoie un exemple au modèle configuré. Si le modèle est absent ou le serveur
+injoignable, le test affiche une erreur et le chat conserve la réponse d'origine ;
+la classification revient aux règles locales. Pour désactiver Ollama, retirez
+les deux variables, redémarrez Warranty et, avec Compose, arrêtez le service
+avec `docker compose --profile ollama stop ollama`.
+
 ---
 
 ## Sauvegardes et restauration

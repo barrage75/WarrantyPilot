@@ -35,17 +35,21 @@
       "ocr": {"name": "OCR Mistral", "hint": "Lit les factures. En cas d’échec de Mistral, l’application essaie l’extraction locale du texte ou Tesseract."},
       "classification": {"name": "Classification Mistral", "hint": "Classe les e-mails de l’entreprise non reconnus par les règles locales. Ces règles restent disponibles en cas d’échec de Mistral."},
       "chat": {"name": "Chat Mistral", "hint": "Reformule les réponses sans décider de la garantie. En cas d’échec de Mistral, la réponse d’origine est conservée."},
-      "hcompany": {"name": "Navigateur H Company", "hint": "Le test vérifie seulement la connexion au modèle, sans ouvrir de portail ni déposer de demande."}
+      "hcompany": {"name": "Navigateur H Company", "hint": "Le test vérifie seulement la connexion au modèle, sans ouvrir de portail ni déposer de demande."},
+      "ollama": {"name": "Ollama (IA locale)", "hint": "Sans clé Mistral, classe les e-mails non reconnus par les règles et reformule les réponses du chat. Si Ollama échoue, les règles locales restent actives."}
     },
     "states": {
       "configured": "Configuré · connexion non vérifiée",
       "missing_key": "Désactivé · clé API manquante",
       "production_only": "Utilisé uniquement en production",
       "demo_only": "Navigateur disponible uniquement en démo",
-      "not_selected": "Inactif · définir WP_BROWSER_ENGINE=hcompany pour l’utiliser en démo"
+      "not_selected": "Inactif · définir WP_BROWSER_ENGINE=hcompany pour l’utiliser en démo",
+      "local_rules": "Ollama non configuré · règles locales actives",
+      "mistral_preferred": "Ollama inactif · clé Mistral configurée"
     },
     "configureMistral": "Configurer MISTRAL_API_KEY dans .env et redémarrer le service.",
     "configureHcompany": "Configurer WP_BROWSER_HCOMPANY_API_KEY dans .env et redémarrer le service.",
+    "configureOllama": "Configurer WP_OLLAMA_URL et WP_OLLAMA_MODEL dans .env, puis redémarrer le service.",
     "test": "Tester",
     "testEngine": "Tester {{engine}}",
     "testing": "Test en cours…",
