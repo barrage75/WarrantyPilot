@@ -1,12 +1,29 @@
-import { screen } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import i18n, { resources } from "@/i18n";
 import { renderWithApi } from "@/test/http";
 import { BatchInvoiceUpload } from "@/components/documents/BatchInvoiceUpload";
 
+function QueryObservers({
+  fetchDocuments,
+  fetchEquipmentOverview,
+}: {
+  fetchDocuments: () => Promise<string[]>;
+  fetchEquipmentOverview: () => Promise<string[]>;
+}) {
+  useQuery({ queryKey: ["documents", 0], queryFn: fetchDocuments });
+  useQuery({
+    queryKey: ["equipment-overview", "", ""],
+    queryFn: fetchEquipmentOverview,
+  });
+  return null;
+}
+
 describe("BatchInvoiceUpload", () => {
   afterEach(async () => {
+    cleanup();
     vi.restoreAllMocks();
     await i18n.changeLanguage("fr");
   });
@@ -23,6 +40,95 @@ describe("BatchInvoiceUpload", () => {
     expect(keys(resources.fr.documents.batch as unknown as Record<string, unknown>)).toEqual(
       keys(resources.en.documents.batch as unknown as Record<string, unknown>)
     );
+  });
+
+  it("refetches documents and equipment after the batch completes", async () => {
+    let batchPolls = 0;
+    const fetchDocuments = vi.fn(async () => []);
+    const fetchEquipmentOverview = vi.fn(async () => []);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : input.toString();
+      if (url.endsWith("/api/import/ocr/status")) {
+        return Response.json({
+          tesseract_installed: true,
+          tesseract_version: "5.3.4",
+          tesseract_languages: ["eng", "fra"],
+          fra_available: true,
+          eng_available: true,
+          mistral_configured: false,
+          ocrmypdf_installed: false,
+          active_engine: "tesseract",
+          detail: "Tesseract local actif (fra+eng).",
+          fix_hint: null,
+        });
+      }
+      if (url.endsWith("/api/equipment")) return Response.json([]);
+      if (url.endsWith("/api/import/invoices/batch")) {
+        return Response.json({ batch_id: "b-1", total: 1 }, { status: 202 });
+      }
+      if (url.endsWith("/api/import/invoices/batch/b-1")) {
+        batchPolls += 1;
+        const running = batchPolls === 1;
+        return Response.json({
+          batch_id: "b-1",
+          status: running ? "running" : "completed",
+          total: 1,
+          done: running ? 0 : 1,
+          progress: running ? 0 : 100,
+          items: [
+            {
+              filename: "scan.png",
+              status: running ? "processing" : "extracted",
+              document_id: "doc-1",
+              duplicate: false,
+              reason: null,
+              ocr_engine: "tesseract",
+              facts_count: 1,
+              link_status: "linked",
+              link_reason: null,
+              equipment_id: "eq-1",
+              candidate_equipment_ids: [],
+              low_confidence_facts: [],
+              error: null,
+            },
+          ],
+        });
+      }
+      return Response.json({});
+    });
+
+    const user = userEvent.setup();
+    renderWithApi(
+      <>
+        <BatchInvoiceUpload />
+        <QueryObservers
+          fetchDocuments={fetchDocuments}
+          fetchEquipmentOverview={fetchEquipmentOverview}
+        />
+      </>
+    );
+
+    await waitFor(() => {
+      expect(fetchDocuments).toHaveBeenCalledTimes(1);
+      expect(fetchEquipmentOverview).toHaveBeenCalledTimes(1);
+    });
+    const input = screen.getByLabelText(/Choisir plusieurs fichiers ou un ZIP/i);
+    await user.upload(input, new File(["png"], "scan.png", { type: "image/png" }));
+    await waitFor(() => expect(batchPolls).toBe(1));
+    await waitFor(() => expect(fetchDocuments).toHaveBeenCalledTimes(2));
+    fetchDocuments.mockClear();
+    fetchEquipmentOverview.mockClear();
+
+    expect(await screen.findByText(/1 \/ 1 \(100 %\)/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(fetchDocuments).toHaveBeenCalledTimes(1);
+      expect(fetchEquipmentOverview).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("shows OCR status, runs a batch upload, links equipment, and confirms a fact", async () => {

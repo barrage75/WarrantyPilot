@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, FolderArchive, Link2, ScanText } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -164,6 +164,14 @@ export function BatchInvoiceUpload() {
   const allEquipment = Array.isArray(equipmentQuery.data) ? equipmentQuery.data : [];
   const ocr = ocrQuery.data;
   const batch = batchQuery.data;
+  const batchStatus = batch?.status;
+
+  useEffect(() => {
+    if (batchStatus === "completed" || batchStatus === "failed") {
+      void cache.invalidateQueries({ queryKey: ["documents"] });
+      void cache.invalidateQueries({ queryKey: ["equipment-overview"] });
+    }
+  }, [batchId, batchStatus, cache]);
 
   return (
     <Tile className="space-y-4">
