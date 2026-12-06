@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import Select, delete, insert, select, update
+from sqlalchemy import Select, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.contracts.models import utc_now
@@ -61,8 +61,26 @@ def read_accounts(session: Session) -> list[Account]:
 def create_account(
     session: Session, *, name: str, email: str, password_hash: str, role: AccessRole
 ) -> Operator:
-    person_id = str(uuid4())
-    session.execute(insert(people).values(id=person_id, name=name, email=email, access_role=role))
+    person_id = session.execute(
+        select(people.c.id)
+        .outerjoin(accounts, accounts.c.person_id == people.c.id)
+        .where(
+            func.lower(people.c.email) == email.casefold(),
+            accounts.c.person_id.is_(None),
+        )
+        .order_by(people.c.id)
+        .limit(1)
+    ).scalar_one_or_none()
+    if person_id is None:
+        person_id = str(uuid4())
+        session.execute(
+            insert(people).values(id=person_id, name=name, email=email, access_role=role)
+        )
+    else:
+        person_id = str(person_id)
+        session.execute(
+            update(people).where(people.c.id == person_id).values(name=name, access_role=role)
+        )
     session.execute(
         insert(accounts).values(
             person_id=person_id, email=email, password_hash=password_hash, active=True

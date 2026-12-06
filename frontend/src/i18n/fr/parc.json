@@ -85,6 +85,7 @@
    "purchase_price": "Prix d’achat",
    "currency": "Devise",
    "supplier": "Fournisseur",
+   "supplier_email": "E-mail du fournisseur",
    "assigned_to": "Utilisateur (nom ou e-mail)",
    "site": "Site",
    "invoice_number": "Numéro de facture",

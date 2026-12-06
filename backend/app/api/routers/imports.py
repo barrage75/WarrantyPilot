@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_app_settings, get_session, require_admin, require_session
 from app.api.routers.intake import get_intake
-from app.contracts.enums import EventType, FactSource, VerdictValue
+from app.contracts.enums import EventType, FactField, FactSource, VerdictValue
 from app.core import tables
 from app.core.auth import Operator
 from app.core.journal import append_event
@@ -395,14 +395,14 @@ async def parse_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ParseTabularResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))
     _part, filename, content = files[0]
     try:
-        table = parse_tabular_file(filename, content)
+        table = await asyncio.to_thread(parse_tabular_file, filename, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return ParseTabularResponse(
@@ -424,15 +424,15 @@ async def preview_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ImportPreviewResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))
     mapping = _parse_mapping(fields.get("mapping"))
     _part, filename, content = files[0]
     try:
-        table = parse_tabular_file(filename, content)
+        table = await asyncio.to_thread(parse_tabular_file, filename, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     if not mapping:
@@ -468,8 +468,8 @@ async def commit_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ImportReportResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))
@@ -477,7 +477,7 @@ async def commit_tabular(
     _part, filename, content = files[0]
     clean_name = Path(filename.replace("\\", "/")).name
     try:
-        table = parse_tabular_file(clean_name, content)
+        table = await asyncio.to_thread(parse_tabular_file, clean_name, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     if not mapping:
@@ -692,6 +692,39 @@ def confirm_fact(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Fait introuvable")
+    document_id = row["document_id"]
+    if row["field"] == FactField.SECURITY_SUSPICIOUS.value:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être "
+                "modifiés."
+            ),
+        )
+    if document_id is not None:
+        quarantine_state = session.execute(
+            select(tables.events.c.payload["state"].as_string())
+            .where(
+                tables.events.c.type == EventType.INTAKE_DOCUMENT_RECEIVED.value,
+                tables.events.c.payload["document_id"].as_string() == document_id,
+            )
+            .order_by(tables.events.c.seq.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        security_fact = session.execute(
+            select(tables.facts.c.id).where(
+                tables.facts.c.document_id == document_id,
+                tables.facts.c.field == FactField.SECURITY_SUSPICIOUS.value,
+            )
+        ).first()
+        if quarantine_state == "quarantined" or security_fact is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être "
+                    "modifiés."
+                ),
+            )
     new_value = body.value if body.value is not None else row["value"]
     session.execute(
         update(tables.facts)

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import struct
+import threading
 import time
 import zipfile
 from collections.abc import Iterator
@@ -17,12 +19,15 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy.orm import Session
 
 from app.api.main import create_app
-from app.contracts.enums import FactSource
+from app.api.routers import imports as import_routes
+from app.contracts.enums import EventType, FactSource
 from app.core.db import create_schema, make_engine
+from app.core.journal import append_event
 from app.core.settings import AppSettings
-from app.core.tables import equipment, events, facts, suppliers
+from app.core.tables import documents, equipment, events, facts, suppliers
 from tests.auth_helpers import login
 
 
@@ -181,6 +186,79 @@ def test_parse_preview_commit_equipment_flow(tmp_path: Path) -> None:
         assert r_commit2.json()["duplicates"] == 2
 
 
+def test_tabular_routes_parse_in_worker_threads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parser_thread_ids: list[int] = []
+    worker_thread_ids: list[int] = []
+    original_parser = import_routes.parse_tabular_file
+    original_to_thread = asyncio.to_thread
+
+    def record_parser_thread(filename: str, content: bytes) -> Any:
+        parser_thread_ids.append(threading.get_ident())
+        return original_parser(filename, content)
+
+    async def track_to_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        def run_in_worker(*inner_args: Any, **inner_kwargs: Any) -> Any:
+            worker_thread_ids.append(threading.get_ident())
+            return func(*inner_args, **inner_kwargs)
+
+        return await original_to_thread(run_in_worker, *args, **kwargs)
+
+    monkeypatch.setattr(import_routes, "parse_tabular_file", record_parser_thread)
+    monkeypatch.setattr(import_routes.asyncio, "to_thread", track_to_thread)
+    csv_bytes = b"name,email,role,site\nAlex Martin,alex@example.fr,IT,Paris\n"
+    mapping = json.dumps({"name": "name", "email": "email", "role": "role", "site": "site"})
+
+    with _client(tmp_path) as (client, _):
+        for path in ("/api/import/parse", "/api/import/preview", "/api/import/commit"):
+            response = client.post(
+                path,
+                files={"file": ("people.csv", csv_bytes, "text/csv")},
+                data={"kind": "people", "mapping": mapping},
+            )
+            assert response.status_code == 200, response.text
+
+    assert len(parser_thread_ids) == 3
+    assert all(thread_id in worker_thread_ids for thread_id in parser_thread_ids)
+
+
+@pytest.mark.parametrize("path", ["/api/import/parse", "/api/import/preview", "/api/import/commit"])
+def test_tabular_routes_read_body_before_workspace_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    order: list[str] = []
+    original_multipart = import_routes._parse_multipart
+    original_workspace_check = import_routes._require_workspace_ready
+    csv_bytes = b"brand,model,serial\nDell,Latitude,SN-ORDER-1\n"
+
+    async def read_multipart_first(*args: Any, **kwargs: Any) -> Any:
+        result = await original_multipart(*args, **kwargs)
+        order.append("multipart")
+        return result
+
+    with _client(tmp_path) as (client, _):
+        production_settings = client.app.state.app_settings.model_copy(
+            update={"mode": "production"}
+        )
+
+        def check_workspace_after_body(session: Any, _settings: Any) -> Any:
+            order.append("workspace")
+            return original_workspace_check(session, production_settings)
+
+        monkeypatch.setattr(import_routes, "_parse_multipart", read_multipart_first)
+        monkeypatch.setattr(import_routes, "_require_workspace_ready", check_workspace_after_body)
+        response = client.post(
+            path,
+            files={"file": ("fleet.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment", "mapping": "{}"},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Workspace setup required"
+    assert order == ["multipart", "workspace"]
+
+
 def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
     with _client(tmp_path) as (client, engine):
         sup_id = str(uuid4())
@@ -304,6 +382,84 @@ def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
         with engine.connect() as conn:
             ev = conn.execute(events.select()).fetchall()
         assert any(row.type == "fact_corrected" for row in ev)
+
+
+def test_fact_confirmation_rejects_quarantined_documents_and_security_facts(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as (client, engine):
+        quarantined_document_id = str(uuid4())
+        security_document_id = str(uuid4())
+        quarantined_fact_id = str(uuid4())
+        security_fact_id = str(uuid4())
+        with Session(engine) as session, session.begin():
+            for document_id, filename in (
+                (quarantined_document_id, "quarantined.pdf"),
+                (security_document_id, "security.pdf"),
+            ):
+                session.execute(
+                    documents.insert().values(
+                        id=document_id,
+                        kind="invoice",
+                        filename=filename,
+                        sha256=uuid4().hex * 2,
+                        mime="application/pdf",
+                        source="upload",
+                    )
+                )
+            session.execute(
+                facts.insert().values(
+                    id=quarantined_fact_id,
+                    document_id=quarantined_document_id,
+                    field="serial",
+                    value="UNTRUSTED-SERIAL",
+                    provenance={},
+                    confidence=0.5,
+                    source=FactSource.STRUCTURED.value,
+                )
+            )
+            session.execute(
+                facts.insert().values(
+                    id=security_fact_id,
+                    document_id=security_document_id,
+                    field="security.suspicious",
+                    value=[{"kind": "hidden_text"}],
+                    provenance={},
+                    confidence=1.0,
+                    source=FactSource.CLASSIFIER.value,
+                )
+            )
+            append_event(
+                session,
+                EventType.INTAKE_DOCUMENT_RECEIVED,
+                actor="system",
+                payload={"document_id": quarantined_document_id, "state": "quarantined"},
+            )
+        with engine.connect() as conn:
+            corrected_events_before = sum(
+                row.type == EventType.FACT_CORRECTED.value for row in conn.execute(events.select())
+            )
+
+        for fact_id in (quarantined_fact_id, security_fact_id):
+            response = client.post(
+                f"/api/import/facts/{fact_id}/confirm",
+                json={"value": "ATTACKER-CONTROLLED"},
+            )
+            assert response.status_code == 409
+            assert "quarantaine" in response.json()["detail"].lower()
+
+        with engine.connect() as conn:
+            assert (
+                conn.execute(facts.select().where(facts.c.id == quarantined_fact_id)).one().value
+                == "UNTRUSTED-SERIAL"
+            )
+            assert conn.execute(
+                facts.select().where(facts.c.id == security_fact_id)
+            ).one().value == [{"kind": "hidden_text"}]
+            corrected_events_after = sum(
+                row.type == EventType.FACT_CORRECTED.value for row in conn.execute(events.select())
+            )
+        assert corrected_events_after == corrected_events_before
 
 
 def test_batch_rejects_zip_path_traversal(tmp_path: Path) -> None:

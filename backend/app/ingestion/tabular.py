@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import re
 import unicodedata
+import zipfile
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import openpyxl
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
 from app.contracts.enums import FactField, FactSource
@@ -36,6 +37,9 @@ from app.rules.catalogue import Manufacturer, contains, label, load_catalogue
 
 MAX_TABULAR_BYTES = 10 * 1024 * 1024
 MAX_TABULAR_ROWS = 5000
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_XLSX_COMPRESSION_RATIO = 100
+MAX_XLSX_ENTRIES = 10_000
 
 ImportKind = Literal["equipment", "people"]
 
@@ -48,6 +52,7 @@ EQUIPMENT_FIELDS: tuple[str, ...] = (
     "purchase_price",
     "currency",
     "supplier",
+    "supplier_email",
     "assigned_to",
     "site",
     "invoice_number",
@@ -99,6 +104,14 @@ _EQUIPMENT_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     "currency": ("currency", "devise", "monnaie"),
     "supplier": ("supplier", "fournisseur", "revendeur", "vendor", "reseller", "vendeur"),
+    "supplier_email": (
+        "supplieremail",
+        "emailfournisseur",
+        "fournisseuremail",
+        "mailfournisseur",
+        "courrielfournisseur",
+        "vendoremail",
+    ),
     "assigned_to": (
         "assignedto",
         "utilisateur",
@@ -190,10 +203,12 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 EQUIPMENT_CSV_TEMPLATE = (
     "marque;modele;numero_de_serie;categorie;date_achat;prix_achat;devise;fournisseur;"
-    "utilisateur;site;numero_facture\n"
+    "email_fournisseur;utilisateur;site;numero_facture\n"
     "Dell;Latitude 5440;DL5440-001;laptop;2026-03-15;1290.00;EUR;LDLC Pro;"
+    "contact@ldlc-pro.example;"
     "alice.martin@entreprise.fr;Paris;FAC-2026-001\n"
     "Jabra;Evolve2 65;JB65-002;headset;2026-04-10;219.00;EUR;Inmac Wstore;"
+    "contact@inmac-wstore.example;"
     "bob.durand@entreprise.fr;Lyon;FAC-2026-002\n"
 )
 
@@ -334,6 +349,23 @@ def _parse_csv(content: bytes) -> ParsedTable:
 
 def _parse_xlsx(content: bytes) -> ParsedTable:
     try:
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_XLSX_ENTRIES:
+                raise TabularImportError("Le fichier Excel contient trop d’éléments.", 413)
+            if sum(entry.file_size for entry in entries) > MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise TabularImportError("Le fichier Excel décompressé dépasse 50 Mo.", 413)
+            if any(
+                entry.file_size > 0
+                and (
+                    entry.compress_size == 0
+                    or entry.file_size > MAX_XLSX_COMPRESSION_RATIO * entry.compress_size
+                )
+                for entry in entries
+            ):
+                raise TabularImportError(
+                    "Le taux de compression du fichier Excel est excessif.", 413
+                )
         with closing(
             openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
         ) as workbook:
@@ -538,6 +570,10 @@ def preview_equipment_import(
         if len(currency) != 3 or not currency.isalpha():
             errors.append(f"Devise invalide : {currency}")
 
+        supplier_email = values.get("supplier_email", "")
+        if supplier_email and not _EMAIL_RE.match(supplier_email):
+            errors.append(f"E-mail fournisseur invalide : {supplier_email}")
+
         assigned_to_id: str | None = None
         assigned_label = values.get("assigned_to", "")
         if assigned_label:
@@ -562,6 +598,7 @@ def preview_equipment_import(
             "purchase_price": str(purchase_price) if purchase_price is not None else None,
             "currency": currency,
             "supplier": values.get("supplier") or None,
+            "supplier_email": supplier_email or None,
             "assigned_to": assigned_to_id,
             "assigned_to_label": assigned_label or None,
             "site": values.get("site") or None,
@@ -689,10 +726,20 @@ def preview_people_import(
     )
 
 
-def _get_or_create_supplier(session: Session, supplier_name: str) -> str:
+def _get_or_create_supplier(
+    session: Session, supplier_name: str, supplier_email: str | None = None
+) -> str:
     target = normalize(supplier_name)
-    for row in session.execute(select(tables.suppliers.c.id, tables.suppliers.c.name)):
+    for row in session.execute(
+        select(tables.suppliers.c.id, tables.suppliers.c.name, tables.suppliers.c.email)
+    ):
         if normalize(str(row.name)) == target:
+            if supplier_email and not str(row.email).strip():
+                session.execute(
+                    update(tables.suppliers)
+                    .where(tables.suppliers.c.id == row.id)
+                    .values(email=supplier_email)
+                )
             return str(row.id)
     supplier_id = f"imp-{uuid4().hex[:12]}"
     session.execute(
@@ -704,7 +751,7 @@ def _get_or_create_supplier(session: Session, supplier_name: str) -> str:
             city="",
             country="France",
             siret="00000000000000",
-            email="",
+            email=supplier_email or "",
         )
     )
     return supplier_id
@@ -762,7 +809,11 @@ def commit_equipment_import(
             )
         )
         if data["supplier"]:
-            supplier_id = _get_or_create_supplier(session, str(data["supplier"]))
+            supplier_id = _get_or_create_supplier(
+                session,
+                str(data["supplier"]),
+                str(data["supplier_email"]) if data["supplier_email"] else None,
+            )
             session.execute(
                 insert(tables.equipment_suppliers).values(
                     equipment_id=str(eq.id), supplier_id=supplier_id

@@ -41,7 +41,7 @@ describe("FleetImportWizard", () => {
               model: "Modèle",
               serial: "N° de série",
             },
-            target_fields: ["brand", "model", "serial"],
+            target_fields: ["brand", "model", "serial", "supplier_email"],
             required_fields: ["brand", "model", "serial"],
           }),
           { status: 200, headers: { "content-type": "application/json" } }
@@ -101,6 +101,7 @@ describe("FleetImportWizard", () => {
     await user.upload(fileInput, file);
 
     expect(await screen.findByText(/1 lignes détectées/i)).toBeInTheDocument();
+    expect(screen.getByText("E-mail du fournisseur")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Vérifier l’aperçu/i }));
 
     expect(await screen.findByText(/1 valides/i)).toBeInTheDocument();

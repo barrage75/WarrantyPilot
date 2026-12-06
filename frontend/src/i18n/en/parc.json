@@ -85,6 +85,7 @@
    "purchase_price": "Purchase price",
    "currency": "Currency",
    "supplier": "Supplier",
+   "supplier_email": "Supplier email",
    "assigned_to": "User (name or email)",
    "site": "Site",
    "invoice_number": "Invoice number",
