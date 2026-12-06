@@ -303,6 +303,61 @@ def test_production_scan_and_sender_domain(production, monkeypatch, tmp_path, se
         assert client.get(path + "/actions").json() == []
 
 
+def test_production_document_link_uses_workspace_clock(production, monkeypatch, session_factory):
+    application, key = production
+    settings = application.state.app_settings
+    today = settings.today
+    settings.demo_today = today - timedelta(days=90)
+    end = today + timedelta(days=30)
+    monkeypatch.setattr(
+        "app.api.routers.imports.inventory_verdict",
+        lambda *_: (VerdictValue.COVERED, {"warranty_end": end}),
+    )
+    equipment_id, document_id = str(uuid4()), str(uuid4())
+    with TestClient(application, base_url="https://testserver") as client:
+        assert client.post("/api/auth/workspace", json=setup_body(key)).status_code == 201
+        with session_factory.begin() as session:
+            session.execute(
+                insert(equipment).values(
+                    id=equipment_id,
+                    brand="Dell",
+                    model="Latitude",
+                    serial="LINK-CLOCK",
+                    category="laptop",
+                    currency="EUR",
+                    in_loan_stock=False,
+                )
+            )
+            session.execute(
+                insert(documents).values(
+                    id=document_id,
+                    kind=DocumentKind.INVOICE.value,
+                    filename="invoice.pdf",
+                    sha256="a" * 64,
+                    mime="application/pdf",
+                    source=DocumentSource.UPLOAD.value,
+                )
+            )
+        result = client.post(
+            f"/api/import/documents/{document_id}/link", json={"equipment_id": equipment_id}
+        )
+        assert result.status_code == 200
+        assert result.json()["warranty_end"] == end.isoformat()
+        assert result.json()["days_left"] == (end - settings.today).days
+
+
+def test_chat_rejects_whitespace_only_message(production):
+    application, key = production
+    with TestClient(application, base_url="https://testserver") as client:
+        person_id = client.post("/api/auth/workspace", json=setup_body(key)).json()["person_id"]
+        conversation = client.post("/api/chat/conversations").json()
+        result = client.post(
+            f"/api/chat/conversations/{conversation['id']}/messages",
+            json={"reporter_id": person_id, "text": " \t\n "},
+        )
+        assert result.status_code == 422
+
+
 def test_production_rejects_demo_database_and_insecure_configuration(production, session_factory):
     application, _ = production
     settings = application.state.app_settings
