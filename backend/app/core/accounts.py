@@ -1,5 +1,6 @@
 import secrets
 from dataclasses import dataclass
+from typing import Literal
 from uuid import uuid4
 
 from argon2 import PasswordHasher
@@ -90,10 +91,16 @@ def change_access(session: Session, person_id: str, *, active: bool, role: Acces
 
 
 def authenticate(
-    session: Session, *, email: str, password: str, address: str
+    session: Session,
+    *,
+    email: str,
+    password: str,
+    address: str,
+    purpose: Literal["login", "password"] = "login",
 ) -> tuple[Operator | None, int | None]:
     now = int(utc_now().timestamp())
-    address_key = "ip:" + hash_token(address)
+    prefix = "" if purpose == "login" else "pw:"
+    address_key = prefix + "ip:" + hash_token(address)
     session.execute(delete(login_attempts).where(login_attempts.c.expires_at <= now))
     address_attempt = session.execute(
         select(login_attempts).where(login_attempts.c.scope == address_key)
@@ -101,21 +108,20 @@ def authenticate(
     if address_attempt is not None and address_attempt.attempts >= LOGIN_ADDRESS_LIMIT:
         return None, int(address_attempt.expires_at) - now
 
-    row = session.execute(_account_query().where(accounts.c.email == email)).first()
-    account_key = "account:" + hash_token(email)
+    account_key = prefix + "account:" + hash_token(email)
     account_attempt = session.execute(
         select(login_attempts).where(login_attempts.c.scope == account_key)
     ).first()
     if account_attempt is not None and account_attempt.attempts >= LOGIN_ACCOUNT_LIMIT:
         return None, int(account_attempt.expires_at) - now
+    row = session.execute(_account_query().where(accounts.c.email == email)).first()
     valid = verify_password(password, row.password_hash if row is not None else None)
     if valid and row is not None and row.active:
         session.execute(delete(login_attempts).where(login_attempts.c.scope == account_key))
         return Operator(row.id, row.name, row.access_role), None
 
     _count_failure(session, address_key, now, address_attempt is not None)
-    if row is not None:
-        _count_failure(session, account_key, now, account_attempt is not None)
+    _count_failure(session, account_key, now, account_attempt is not None)
     return None, None
 
 

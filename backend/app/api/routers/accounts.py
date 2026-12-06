@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,11 +23,10 @@ from app.core.accounts import (
     hash_password,
     read_accounts,
     replace_password,
-    verify_password,
 )
 from app.core.auth import SESSION_COOKIE, AccessRole, Operator, resolve_session
 from app.core.settings import AppSettings
-from app.core.tables import workspace
+from app.core.tables import accounts, workspace
 from app.core.workspace import Workspace, normalize_domain, normalize_email, read_workspace
 
 router = APIRouter(prefix="/auth", tags=["production accounts"])
@@ -117,6 +116,22 @@ def require_company_email(email: str, domain: str) -> None:
         raise HTTPException(status_code=422, detail="Email must use the workspace domain")
 
 
+def check_credentials(
+    session: Session,
+    verified: Operator | None,
+    retry: int | None,
+    invalid_detail: str,
+) -> Operator:
+    if verified is not None:
+        return verified
+    session.commit()
+    if retry is not None:
+        raise HTTPException(
+            status_code=429, detail="Too many attempts", headers={"Retry-After": str(retry)}
+        )
+    raise HTTPException(status_code=401, detail=invalid_detail)
+
+
 def lock_authenticated_workspace(
     request: Request, session: Session, operator: Operator
 ) -> Workspace:
@@ -184,14 +199,8 @@ def sign_in(
         password=body.password,
         address=request.client.host if request.client else "unknown",
     )
-    if operator is not None:
-        return issue_session(response, session, operator, settings)
-    session.commit()
-    if retry is not None:
-        raise HTTPException(
-            status_code=429, detail="Too many attempts", headers={"Retry-After": str(retry)}
-        )
-    raise HTTPException(status_code=401, detail="Invalid credentials")
+    verified = check_credentials(session, operator, retry, "Invalid credentials")
+    return issue_session(response, session, verified, settings)
 
 
 @router.get("/users", response_model=list[UserInfo])
@@ -270,9 +279,17 @@ def update_password(
     settings: AppSettings = Depends(get_app_settings),
 ) -> Response:
     lock_authenticated_workspace(request, session, operator)
-    account = next(a for a in read_accounts(session) if a.operator.person_id == operator.person_id)
-    if not verify_password(body.current_password, account.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid current password")
+    email: str = session.execute(
+        select(accounts.c.email).where(accounts.c.person_id == operator.person_id)
+    ).scalar_one()
+    verified, retry = authenticate(
+        session,
+        email=email,
+        password=body.current_password,
+        address=request.client.host if request.client else "unknown",
+        purpose="password",
+    )
+    check_credentials(session, verified, retry, "Invalid current password")
     if body.current_password == body.new_password:
         raise HTTPException(status_code=422, detail="Choose a different password")
     replace_password(session, operator.person_id, body.new_password)

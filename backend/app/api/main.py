@@ -178,6 +178,7 @@ def _build_email_adapters(
             app_settings.email_sender,
             selected_ledger,
             app_settings.email_ai_disclosure,
+            recipient_policy=app_settings.mode,
         ),
     )
 

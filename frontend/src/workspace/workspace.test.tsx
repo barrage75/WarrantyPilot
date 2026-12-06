@@ -1,17 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { OperatorProvider } from "@/operator";
-import { OperatorContext } from "@/operator-state";
+import { OperatorContext, sessionKey } from "@/operator-state";
 import Account from "@/pages/Account";
 import { stubHttp } from "@/test/http";
 import "@/i18n";
 
 const admin = { person_id: "admin-1", workspace: "Atelier Orion", name: "Camille", role: "admin" as const };
 const password = "Example test passphrase 23!";
-function mount(child: React.ReactNode) {
- return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{child}</QueryClientProvider>);
+function mount(child: React.ReactNode, cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+ return render(<QueryClientProvider client={cache}>{child}</QueryClientProvider>);
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -91,4 +91,34 @@ it("creates, changes and disables an account and submits a password change", asy
  await waitFor(() => expect(calls).toContainEqual({
   method: "PUT", path: "/api/auth/password", body: { current_password: password, new_password: "New example test passphrase 58!" },
  }));
+});
+
+it("returns to sign-in after a password change without replacing the observed session query", async () => {
+ let resolvePending!: (response: Response) => void;
+ const pending = new Promise<Response>(resolve => { resolvePending = resolve; });
+ let sessionReads = 0;
+ stubHttp(call => {
+  if (call.path === "/api/auth/me") return ++sessionReads === 1 ? Response.json(admin) : pending;
+  if (call.path === "/api/auth/people") return new Response(null, { status: 409 });
+  if (call.path === "/api/auth/workspace") return Response.json({ setup_required: false });
+  if (call.path === "/api/auth/users") return Response.json([]);
+  if (call.path === "/api/auth/password") return new Response(null, { status: 204 });
+ });
+ const cache = new QueryClient();
+ const user = userEvent.setup();
+ mount(<OperatorProvider><Account/></OperatorProvider>, cache);
+ await screen.findByRole("heading", { name: "Mon compte" });
+ const observed = cache.getQueryCache().find({ queryKey: sessionKey, exact: true });
+ cache.setQueryData(["private"], "company data");
+ void cache.refetchQueries({ queryKey: sessionKey, exact: true });
+ await waitFor(() => expect(sessionReads).toBe(2));
+ await user.type(screen.getByLabelText("Mot de passe actuel"), password);
+ await user.type(screen.getAllByLabelText("Nouveau mot de passe")[0], "New example test passphrase 58!");
+ await user.click(screen.getByRole("button", { name: "Changer le mot de passe" }));
+ await screen.findByRole("button", { name: "Se connecter" });
+ await act(async () => { resolvePending(Response.json(admin)); await pending; });
+ expect(cache.getQueryCache().find({ queryKey: sessionKey, exact: true })).toBe(observed);
+ expect(cache.getQueryData(sessionKey)).toBeNull();
+ expect(cache.getQueryData(["private"])).toBeUndefined();
+ expect(screen.queryByRole("heading", { name: "Mon compte" })).not.toBeInTheDocument();
 });

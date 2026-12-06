@@ -175,5 +175,7 @@ class IntakeService:
         matches = session.execute(query).all()
         if len(matches) != 1:
             return {"state": "ignored", "reason": "unknown_sender"}
-        result = await create_failure(session, UUID(matches[0].id), text, self.inbox)
+        result = await create_failure(
+            session, UUID(matches[0].id), text, self.inbox, production=production
+        )
         return {"state": "failure", **result}

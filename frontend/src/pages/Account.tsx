@@ -5,7 +5,7 @@ import { KeyRound, Users } from "lucide-react";
 import { localRequest } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Tile } from "@/components/bento/Tile";
-import { useOperator } from "@/operator-state";
+import { clearSession, useOperator } from "@/operator-state";
 import { AccountField, NewPassword } from "@/workspace/AccountFields";
 import { accountError, formValues } from "@/workspace/form";
 
@@ -17,7 +17,7 @@ function PasswordForm() {
  const cache = useQueryClient();
  const change = useMutation({
   mutationFn: (values: Record<string, string>) => localRequest<void>("/auth/password", "PUT", values),
-  onSuccess: () => { cache.clear(); cache.setQueryData(["auth", "me"], null); },
+  onSuccess: () => clearSession(cache),
  });
  return <Tile className="space-y-4">
   <h2 className="flex items-center gap-2 text-xl font-semibold"><KeyRound size={19} aria-hidden="true"/>{t("changePassword")}</h2>
@@ -25,7 +25,7 @@ function PasswordForm() {
   <form className="max-w-md space-y-4" onSubmit={event => { event.preventDefault(); change.mutate(formValues(event.currentTarget)); }}>
    <AccountField label={t("currentPassword")} name="current_password" type="password" autoComplete="current-password" maxLength={256}/>
    <NewPassword name="new_password"/>
-   {change.isError && <p role="alert" className="text-sm text-bad">{t(accountError(change.error, { 401: "currentPasswordError" }))}</p>}
+   {change.isError && <p role="alert" className="text-sm text-bad">{t(accountError(change.error, { 401: "currentPasswordError", 429: "rateLimited" }))}</p>}
    <Button disabled={change.isPending}>{t("changePassword")}</Button>
   </form>
  </Tile>;

@@ -470,6 +470,8 @@ async def validate_case(
 ) -> Case:
     actor = actor_for(operator, request_body.person_id)
     case = _load_case(session, case_id)
+    if case.equipment_id is None:
+        raise HTTPException(status_code=409, detail="Case requires an identified equipment")
     if case.status != CaseStatus.AWAITING_VALIDATION:
         raise HTTPException(status_code=409, detail="Case is not awaiting validation")
     append_event(

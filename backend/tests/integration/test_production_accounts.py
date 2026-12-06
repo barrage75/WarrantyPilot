@@ -3,15 +3,30 @@ import secrets
 import time
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 
 from app.api.main import create_app
+from app.contracts.enums import Channel, EventType, RealityBadge, VerdictValue
+from app.contracts.models import Settings, Verdict
 from app.core.accounts import LOGIN_ACCOUNT_LIMIT
+from app.core.orchestrator import Orchestrator
 from app.core.settings import InsecureConfigurationError, assert_secure_configuration
-from app.core.tables import accounts, equipment, people, workspace
+from app.core.settings_store import write_settings
+from app.core.tables import (
+    accounts,
+    cases,
+    equipment,
+    equipment_suppliers,
+    events,
+    people,
+    suppliers,
+    workspace,
+)
+from tests.auth_helpers import login
 
 PASSWORD = "Genuine setup test passphrase 94!"
 
@@ -147,19 +162,67 @@ def test_rate_limit_persists_and_expires(production, monkeypatch):
     with TestClient(application, base_url="https://testserver") as client:
         assert client.post("/api/auth/workspace", json=setup_body(key)).status_code == 201
         for _ in range(LOGIN_ACCOUNT_LIMIT):
-            assert (
-                client.post("/api/auth/sign-in", json={**correct, "password": "wrong"}).status_code
-                == 401
-            )
+            for email in (correct["email"], "unknown@orion.fr"):
+                failure = client.post(
+                    "/api/auth/sign-in", json={"email": email, "password": "wrong"}
+                )
+                assert (failure.status_code, failure.json()) == (
+                    401,
+                    {"detail": "Invalid credentials"},
+                )
     with TestClient(application, base_url="https://testserver") as client:
         limited = client.post("/api/auth/sign-in", json=correct)
         assert limited.status_code == 429
         assert limited.headers["Retry-After"] == "300"
+        unknown = client.post("/api/auth/sign-in", json={**correct, "email": "unknown@orion.fr"})
+        assert (unknown.status_code, unknown.json(), unknown.headers["Retry-After"]) == (
+            limited.status_code,
+            limited.json(),
+            limited.headers["Retry-After"],
+        )
         now += timedelta(seconds=300)
+        assert (
+            client.post(
+                "/api/auth/sign-in", json={**correct, "email": "unknown@orion.fr"}
+            ).status_code
+            == 401
+        )
         assert client.post("/api/auth/sign-in", json=correct).status_code == 200
 
 
-def test_production_scan_and_sender_domain(production, monkeypatch, tmp_path):
+def test_current_password_checks_are_limited_across_sessions(production, monkeypatch):
+    application, key = production
+    now = datetime.now(UTC)
+    monkeypatch.setattr("app.core.accounts.utc_now", lambda: now)
+    change = {"current_password": PASSWORD, "new_password": "Different test passphrase 77!"}
+    with (
+        TestClient(application, base_url="https://testserver") as first,
+        TestClient(application, base_url="https://testserver") as second,
+    ):
+        assert first.post("/api/auth/workspace", json=setup_body(key)).status_code == 201
+        for _ in range(LOGIN_ACCOUNT_LIMIT):
+            assert (
+                first.put(
+                    "/api/auth/password", json={**change, "current_password": "wrong"}
+                ).status_code
+                == 401
+            )
+        assert (
+            second.post(
+                "/api/auth/sign-in", json={"email": "camille@orion.fr", "password": PASSWORD}
+            ).status_code
+            == 200
+        )
+        limited = second.put("/api/auth/password", json=change)
+        assert limited.status_code == 429
+        assert limited.headers["Retry-After"] == "300"
+        assert second.get("/api/auth/me").status_code == 200
+        now += timedelta(seconds=300)
+        assert second.put("/api/auth/password", json=change).status_code == 204
+        assert first.get("/api/auth/me").status_code == 401
+
+
+def test_production_scan_and_sender_domain(production, monkeypatch, tmp_path, session_factory):
     application, key = production
     monkeypatch.setattr(
         "data.appelia.load.load_dataset_async", lambda **_: pytest.fail("Demo dataset used")
@@ -194,8 +257,35 @@ def test_production_scan_and_sender_domain(production, monkeypatch, tmp_path):
         result = client.post("/api/intake/poll")
         assert result.status_code == 200
         incoming = {item["message_id"]: item for item in result.json()["messages"]}
-        assert incoming["<camille@orion.fr>"]["state"] == "failure"
+        triage = incoming["<camille@orion.fr>"]
+        assert triage["state"] == "triage"
+        assert triage["reason"] == "equipment_unidentified"
+        assert triage["questions"]
         assert incoming["<camille@appelia.example>"]["reason"] == "unknown_sender"
+        case_id = triage["case_id"]
+        path = f"/api/cases/{case_id}"
+        case = client.get(path).json()
+        assert case["status"] == "prepared"
+        assert case["equipment_id"] is None
+        assert client.post(path + "/validate", json={}).status_code == 409
+        # Older inbox cases may already have been marked as awaiting validation.
+        with session_factory.begin() as session:
+            session.execute(
+                update(cases).where(cases.c.id == case_id).values(status="awaiting_validation")
+            )
+        refused = client.post(path + "/validate", json={})
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "Case requires an identified equipment"
+        with session_factory() as session:
+            assert (
+                session.scalar(
+                    select(events.c.seq).where(
+                        events.c.case_id == case_id, events.c.type == EventType.VALIDATED.value
+                    )
+                )
+                is None
+            )
+        assert client.get(path + "/actions").json() == []
 
 
 def test_production_rejects_demo_database_and_insecure_configuration(production, session_factory):
@@ -259,3 +349,124 @@ def test_production_manual_claim_uses_workspace_contact(production, session_fact
         assert payload["company_siren"] == "012345678"
         assert "url" not in payload and "to" not in payload
         assert entry["results"][0]["proof"] == '{"manual_takeover_required":true}'
+
+
+@pytest.mark.parametrize(
+    ("mode", "recipient", "allowlisted", "sent"),
+    [
+        ("demo", "warranty@reseller.example", "warranty@reseller.example", True),
+        ("demo", "warranty@reseller.fr", "warranty@reseller.fr", False),
+        ("production", "warranty@reseller.fr", "warranty@reseller.fr", True),
+        ("production", "warranty@reseller.fr", "other@reseller.fr", False),
+        ("production", "warranty@bad_domain.fr", "warranty@bad_domain.fr", False),
+    ],
+)
+def test_approved_reseller_claim_recipient_policy(
+    mode, recipient, allowlisted, sent, app_settings, db_engine, session_factory, monkeypatch
+):
+    key = secrets.token_urlsafe(32)
+    settings = app_settings.model_validate(
+        {
+            **app_settings.model_dump(),
+            "mode": mode,
+            "setup_key": key,
+            "journal_anchor_key": key,
+            "cors_origins": ["https://testserver"],
+            "email_sender": "warranty@orion.fr"
+            if mode == "production"
+            else app_settings.email_sender,
+            "gmail_client_id": "test",
+            "gmail_client_secret": "test",
+            "gmail_refresh_token": "test",
+            "gmail_label_id": "test",
+        }
+    )
+    sent_messages = []
+
+    class FakeTransport:
+        badge = RealityBadge.REAL if mode == "production" else RealityBadge.REPRODUCTION
+        name = "fake-mail"
+
+        def send(self, message):
+            sent_messages.append(message)
+
+        def find_sent(self, _message_id):
+            return False
+
+        def fetch_replies(self):
+            return []
+
+    monkeypatch.setattr("app.api.main._build_mail_transport", lambda _: FakeTransport())
+    monkeypatch.setattr(
+        Orchestrator,
+        "_evaluate_verdict",
+        staticmethod(
+            lambda *_: Verdict(
+                value=VerdictValue.COVERED,
+                channel=Channel.EMAIL_RESELLER,
+                explanation_fr="Couvert",
+                explanation_en="Covered",
+            )
+        ),
+    )
+    with TestClient(create_app(settings, db_engine), base_url="https://testserver") as client:
+        if mode == "production":
+            person = client.post("/api/auth/workspace", json=setup_body(key)).json()["person_id"]
+        else:
+            person = login(client).person_id
+        equipment_id, supplier_id = str(uuid4()), str(uuid4())
+        with session_factory.begin() as session:
+            write_settings(session, Settings(email_allowlist=[allowlisted]))
+            session.execute(
+                insert(equipment).values(
+                    id=equipment_id,
+                    brand="Jabra",
+                    model="Evolve",
+                    serial="ORION65",
+                    category="headset",
+                    assigned_to=person,
+                    currency="EUR",
+                    in_loan_stock=False,
+                )
+            )
+            session.execute(
+                insert(suppliers).values(
+                    id=supplier_id,
+                    name="Reseller",
+                    email=recipient,
+                    address="1 rue du Port",
+                    postal_code="75001",
+                    city="Paris",
+                    country="France",
+                    siret="12345678900013",
+                )
+            )
+            session.execute(
+                insert(equipment_suppliers).values(
+                    equipment_id=equipment_id, supplier_id=supplier_id
+                )
+            )
+        conversation_id = client.post("/api/chat/conversations").json()["id"]
+        report = client.post(
+            f"/api/chat/conversations/{conversation_id}/messages",
+            json={"reporter_id": person, "text": "Mon casque ORION65 ne charge plus."},
+        )
+        assert report.status_code == 200, report.text
+        path = f"/api/cases/{report.json()['case_id']}"
+        assert client.get(path).json()["status"] == "awaiting_validation"
+        assert sent_messages == []
+        approved = client.post(path + "/validate", json={})
+        assert approved.status_code == 200, approved.text
+        [entry] = client.get(path + "/actions").json()
+        assert entry["action"]["channel"] == "email_reseller"
+        if sent:
+            assert entry["results"][0]["status"] == "success"
+            assert [message["To"] for message in sent_messages] == [recipient]
+        else:
+            expected = (
+                "recipient_not_allowed"
+                if recipient == allowlisted
+                else "email address is not on the allowlist"
+            )
+            assert entry["results"][0]["error"] == expected
+            assert sent_messages == []

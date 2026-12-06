@@ -8,17 +8,17 @@ import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
 import heroImage from "@/assets/iso/hero.webp";
 import verticalLogo from "@/assets/brand/warranty-logo-vertical.webp";
-import { OperatorContext, useOperator, type SessionUser } from "./operator-state";
+import { clearSession, OperatorContext, sessionKey, useOperator, type SessionUser } from "./operator-state";
 import { ProductionLogin } from "./workspace/ProductionLogin";
 type LoginPerson = { id: string; name: string; role: "admin" | "operator" };
-async function fetchMe(): Promise<SessionUser | null> {
- try { return await localRequest<SessionUser>("/auth/me"); } catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
+async function fetchMe(signal: AbortSignal): Promise<SessionUser | null> {
+ try { return await localRequest<SessionUser>("/auth/me", "GET", undefined, signal); } catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
 }
 export function OperatorProvider({ children }: { children: ReactNode }) {
  const cache = useQueryClient();
  const { t } = useTranslation("common");
- const me = useQuery({ queryKey: ["auth", "me"], queryFn: fetchMe, staleTime: 60000, retry: false });
- const logout = useMutation({ mutationFn: () => localRequest<void>("/auth/logout", "POST"), onSuccess: () => { cache.clear(); cache.setQueryData(["auth", "me"], null); }, onError: () => toast.error(t("error")) });
+ const me = useQuery({ queryKey: sessionKey, queryFn: ({ signal }) => fetchMe(signal), staleTime: 60000, retry: false });
+ const logout = useMutation({ mutationFn: () => localRequest<void>("/auth/logout", "POST"), onSuccess: () => clearSession(cache), onError: () => toast.error(t("error")) });
  if (me.isPending) return <p role="status" className="p-6">{t("loading")}</p>;
  const user = me.data ?? null;
  if (!user) return <LoginScreen/>;
@@ -30,7 +30,7 @@ export function LoginScreen() {
  const personField = useId(), passwordField = useId();
  const people = useQuery({ queryKey: ["auth", "people"], queryFn: () => localRequest<LoginPerson[]>("/auth/people"), retry: false });
  const [personId, setPersonId] = useState(""), [password, setPassword] = useState(""), [failed, setFailed] = useState(false);
- const login = useMutation({ mutationFn: () => localRequest<SessionUser>("/auth/login", "POST", { person_id: personId, password }), onSuccess: user => { setPassword(""); cache.setQueryData(["auth", "me"], user); }, onError: () => setFailed(true) });
+ const login = useMutation({ mutationFn: () => localRequest<SessionUser>("/auth/login", "POST", { person_id: personId, password }), onSuccess: user => { setPassword(""); cache.setQueryData(sessionKey, user); }, onError: () => setFailed(true) });
  function submit(event: FormEvent) { event.preventDefault(); setFailed(false); if (personId) login.mutate(); }
  if (people.isPending) return <p role="status" className="p-6">{t("loading")}</p>;
  if (people.error instanceof ApiError && people.error.status === 409) return <ProductionLogin/>;

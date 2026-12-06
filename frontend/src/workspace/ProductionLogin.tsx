@@ -5,7 +5,7 @@ import { Building2 } from "lucide-react";
 import { localRequest } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import verticalLogo from "@/assets/brand/warranty-logo-vertical.webp";
-import type { SessionUser } from "@/operator-state";
+import { sessionKey, type SessionUser } from "@/operator-state";
 import { AccountField, NewPassword } from "./AccountFields";
 import { accountError, formValues } from "./form";
 
@@ -16,7 +16,7 @@ export function ProductionLogin() {
  const setup = state.data?.setup_required;
  const login = useMutation({
   mutationFn: (values: Record<string, string | null>) => localRequest<SessionUser>(setup ? "/auth/workspace" : "/auth/sign-in", "POST", values),
-  onSuccess: user => cache.setQueryData(["auth", "me"], user),
+  onSuccess: user => cache.setQueryData(sessionKey, user),
  });
  function submit(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
