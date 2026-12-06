@@ -37,6 +37,7 @@ from app.api.routers import (
     demo,
     followup,
     health,
+    imports,
     intake,
     journal,
     mailbox,
@@ -278,6 +279,8 @@ def create_app(
     application.state.chat_conversations = {}
     application.state.scans = {}
     application.state.scan_tasks = set()
+    application.state.import_batches = {}
+    application.state.import_tasks = set()
     if configured_settings.is_production:
 
         @application.exception_handler(RequestValidationError)
@@ -304,6 +307,7 @@ def create_app(
         application.include_router(public_router, prefix="/api")
     for api_router in (
         overview.router,
+        imports.router,
         manufacturers.router,
         intake.router,
         cases.router,
