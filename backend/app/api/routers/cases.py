@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -65,6 +65,7 @@ from app.core.tables import (
 
 router = APIRouter()
 _SCREENSHOT_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.png$")
+EventCursor = Annotated[int, Query(ge=0, le=2**63 - 1)]
 
 
 class ValidationRequest(BaseModel):
@@ -273,7 +274,7 @@ def get_case(case_id: UUID, session: Session = Depends(get_read_session)) -> Cas
 @router.get("/cases/{case_id}/events", response_model=list[Event])
 def get_case_events(
     case_id: UUID,
-    after: int = Query(default=0, ge=0),
+    after: EventCursor = 0,
     session: Session = Depends(get_read_session),
 ) -> list[Event]:
     _load_case(session, case_id)
@@ -306,7 +307,7 @@ def get_case_events(
 async def stream_case_events(
     case_id: UUID,
     request: Request,
-    after: int = 0,
+    after: EventCursor = 0,
     session: Session = Depends(get_session),
 ) -> EventSourceResponse:
     def ensure_case_exists() -> None:

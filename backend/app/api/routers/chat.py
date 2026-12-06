@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -67,6 +67,13 @@ class ChatMessageRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=4000)
     reporter_id: UUID
+
+    @field_validator("text")
+    @classmethod
+    def non_blank_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Message must not be blank")
+        return value
 
 
 class ChatReply(BaseModel):

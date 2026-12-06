@@ -669,7 +669,7 @@ def link_document_to_equipment(
         engine, target, facts_by_eq.get(target.id, []), rules, rights
     )
     end = dates.get("warranty_end")
-    days_left = (end - request.app.state.app_settings.demo_today).days if end else None
+    days_left = (end - request.app.state.app_settings.today).days if end else None
     return LinkDocumentResponse(
         document_id=document_id,
         equipment_id=body.equipment_id,
