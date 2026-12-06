@@ -96,8 +96,8 @@ async def poll_mailbox(application: FastAPI, runtime: MailRuntime) -> dict[str, 
                 if not batch:
                     return {"messages": [], "replies": 0}
                 messages = [item.message for item in batch]
-                matched: set[str] = set()
-                logged = 0
+                matched: dict[str, str] = {}
+                followups = []
                 for case in await asyncio.to_thread(active_followup_cases, application):
                     for result in await asyncio.to_thread(
                         runtime.match_replies, mail, case, messages
@@ -105,29 +105,32 @@ async def poll_mailbox(application: FastAPI, runtime: MailRuntime) -> dict[str, 
                         message_id = str(result["message_id"])
                         if message_id in matched:
                             continue
-                        matched.add(message_id)
-                        recorded, _ = await asyncio.to_thread(
-                            _record_result, application, case.id, {"kind": "email_reply", **result}
-                        )
-                        logged += int(recorded)
+                        matched[message_id] = str(case.id)
+                        followups.append((case.id, result))
                 pending = [
                     message
                     for message in messages
-                    if str(message.get("Message-ID", "")) not in matched
-                    and parseaddr(str(message.get("From", "")))[1].casefold()
+                    if parseaddr(str(message.get("From", "")))[1].casefold()
                     != mail.config.sender.casefold()
                 ]
                 intake = IntakeService(
                     mail,
                     intake_documents(),
                     demo_senders=runtime.settings.demo_mode,
+                    sender_domain=mail.config.sender.rpartition("@")[2],
                     document_source=DocumentSource.EMAIL,
                 )
                 orchestrator = await asyncio.to_thread(orchestrator_for, application)
                 with runtime.sessions() as session:
                     summary = await intake.poll(
-                        session, orchestrator=orchestrator, messages=pending
+                        session, orchestrator=orchestrator, messages=pending, replies=matched
                     )
+                logged = 0
+                for case_id, result in followups:
+                    recorded, _ = await asyncio.to_thread(
+                        _record_result, application, case_id, {"kind": "email_reply", **result}
+                    )
+                    logged += int(recorded)
                 await asyncio.to_thread(acknowledge)
                 return {**summary, "replies": logged}
         except Exception as error:

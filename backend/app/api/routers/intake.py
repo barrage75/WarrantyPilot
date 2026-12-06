@@ -1,5 +1,6 @@
 """Local intake endpoints; bounded multipart parsing uses Python's MIME parser."""
 
+import asyncio
 import os
 from collections.abc import Sequence
 from email import policy
@@ -12,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_orchestrator, get_session, require_session
+from app.api.dependencies import get_orchestrator, get_session, require_admin, require_session
 from app.contracts.enums import DocumentSource, EventType
 from app.core.auth import Operator
 from app.core.orchestrator import Orchestrator
@@ -157,26 +158,31 @@ async def poll(
     request: Request,
     intake: IntakeService = Depends(get_intake),
     session: Session = Depends(get_session),
-    _operator: Operator = Depends(require_session),
+    operator: Operator = Depends(require_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> dict[str, object]:
     try:
         runtime = getattr(request.app.state, "mail_runtime", None)
         if runtime is not None and "intake" not in request.app.state.services:
-            _, view = runtime.resolve()
+            _, view = await asyncio.to_thread(runtime.resolve)
             if view.mode == "smtp_imap":
                 from app.api.routers.mailbox import poll_mailbox
 
+                require_admin(operator)
                 return await poll_mailbox(request.app, runtime)
             if view.mode == "error":
                 raise HTTPException(status_code=409, detail=view.problem)
             if view.mode == "gmail" and runtime.gmail is not None:
                 intake = IntakeService(
-                    runtime.gmail, intake.documents, demo_senders=runtime.settings.demo_mode
+                    runtime.gmail,
+                    intake.documents,
+                    demo_senders=runtime.settings.demo_mode,
+                    sender_domain=runtime.settings.email_sender.rpartition("@")[2],
                 )
             if view.mode == "local" and not runtime.settings.demo_mode:
                 raise HTTPException(status_code=409, detail="mailbox_not_configured")
-        return await intake.poll(session, orchestrator=orchestrator)
+        messages = await asyncio.to_thread(lambda: list(intake.inbox.fetch_replies()))
+        return await intake.poll(session, orchestrator=orchestrator, messages=messages)
     except Exception:
         session.rollback()
         raise

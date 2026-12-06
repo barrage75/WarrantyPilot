@@ -34,6 +34,7 @@ from app.ingestion.pdf_executor import run_pdf_task
 from app.ingestion.registry import ExtractorRegistry
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+type PreparedDocument = tuple[str, str, Document, SuspicionReport, list[Fact], str]
 logger = logging.getLogger(__name__)
 
 
@@ -128,14 +129,34 @@ class DocumentIntake:
         source: DocumentSource = DocumentSource.UPLOAD,
         inspection: tuple[str, str, bool] | None = None,
     ) -> dict[str, object]:
-        def extract() -> tuple[str, str, Document, SuspicionReport, list[Fact], str]:
+        prepared = await self.prepare(filename, content, source=source, inspection=inspection)
+        return self.store_prepared(session, content, source, prepared)
+
+    async def prepare(
+        self,
+        filename: str,
+        content: bytes,
+        *,
+        source: DocumentSource,
+        inspection: tuple[str, str, bool] | None = None,
+    ) -> PreparedDocument:
+        def extract() -> PreparedDocument:
             name, mime, structured = inspection or inspect_document(filename, content)
             sha = hashlib.sha256(content).hexdigest()
             document = self._new_document(name, sha, mime, structured, source)
             report, extracted, state = self._extract_content(document, content, mime, structured)
             return name, sha, document, report, extracted, state
 
-        name, sha, document, report, extracted, state = await run_pdf_task(extract)
+        return await run_pdf_task(extract)
+
+    def store_prepared(
+        self,
+        session: Session,
+        content: bytes,
+        source: DocumentSource,
+        prepared: PreparedDocument,
+    ) -> dict[str, object]:
+        name, sha, document, report, extracted, state = prepared
         duplicate = self._duplicate_sha(session, sha)
         if duplicate is not None:
             return duplicate

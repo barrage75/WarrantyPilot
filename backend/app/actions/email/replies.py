@@ -1,12 +1,28 @@
 import re
 from collections.abc import Iterable
+from email.errors import MessageError
 from email.message import EmailMessage
-from email.utils import parseaddr
+from email.utils import getaddresses, parseaddr
 from typing import Any, Protocol
+
+from lxml import etree, html
 
 from app.actions.email.ledger import SentLedger
 from app.actions.email.transports import MailTransport
 from app.contracts.models import Case
+
+
+def _body(message: EmailMessage) -> str:
+    part = message.get_body(preferencelist=("plain", "html"))
+    content = part.get_content() if part else ""
+    if not isinstance(content, str):
+        return ""
+    if part is None or part.get_content_type() != "text/html" or not content.strip():
+        return content
+    root = html.document_fromstring(content, parser=html.HTMLParser(no_network=True))
+    for element in root.xpath("//script | //style | //head | //template"):
+        element.drop_tree()
+    return " ".join(root.itertext())
 
 
 class ReplyClassifier(Protocol):
@@ -80,7 +96,13 @@ class EmailReplyChecker:
     def check_messages(
         self, case: Case, messages: Iterable[EmailMessage], *, require_reference: bool = False
     ) -> list[dict[str, Any]]:
-        ids = {e["message_id"] for e in self.ledger.for_case(str(case.id))}
+        entries = self.ledger.for_case(str(case.id))
+        ids = {entry["message_id"] for entry in entries}
+        recipients = {
+            entry["message_id"]: str((entry.get("proof") or {}).get("recipient") or "").casefold()
+            for entry in entries
+            if entry.get("state") == "sent"
+        }
         results = []
         for msg in messages:
             if require_reference and (
@@ -88,13 +110,24 @@ class EmailReplyChecker:
                 or not str(msg.get("Message-ID", "")).strip()
             ):
                 continue
-            if str(msg.get("Message-ID", "")) in ids or (
-                self.sender and parseaddr(str(msg.get("From", "")))[1].casefold() == self.sender
-            ):
+            addresses = getaddresses([str(header) for header in msg.get_all("From", [])])
+            sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
+            if str(msg.get("Message-ID", "")) in ids or (self.sender and sender == self.sender):
                 continue
             matched = ""
             for header in ("In-Reply-To", "References"):
-                if ids.intersection(re.findall(r"<[^<>]+>", str(msg.get(header, "")))):
+                references = ids.intersection(re.findall(r"<[^<>]+>", str(msg.get(header, ""))))
+                domain = sender.rpartition("@")[2] if "@" in sender else ""
+                if references and (
+                    not require_reference
+                    or (
+                        domain
+                        and any(
+                            recipients.get(ref, "").rpartition("@")[2] == domain
+                            for ref in references
+                        )
+                    )
+                ):
                     matched = header
                     break
             if (
@@ -105,9 +138,10 @@ class EmailReplyChecker:
                 matched = "X-WarrantyPilot-Case"
             if not matched:
                 continue
-            part = msg.get_body(preferencelist=("plain",))
-            content = part.get_content() if part else ""
-            text = content if isinstance(content, str) else ""
+            try:
+                text = _body(msg)
+            except (LookupError, MessageError, ValueError, etree.ParserError):
+                continue
             subject = str(msg.get("Subject", ""))
             data = subject + "\n" + text
             injection = bool(

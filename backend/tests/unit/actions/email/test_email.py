@@ -71,6 +71,35 @@ def adapter(transport: Transport, path: Path, **kwargs: Any) -> EmailActionAdapt
     )
 
 
+def test_lease_email_attaches_contract_without_invoice(tmp_path: Path) -> None:
+    transport = Transport()
+    recipient = "leasing@vendor.test"
+    contract = b"%PDF-test contract"
+
+    def load(document_id: str, sha: str, kind: str) -> tuple[str, bytes]:
+        assert (document_id, sha, kind) == ("lease-id", "lease-sha", "contract")
+        return "contract.pdf", contract
+
+    service = EmailActionAdapter(
+        Channel.EMAIL_LESSOR,
+        transport,
+        lambda: Settings(email_allowlist=[recipient]),
+        "warranty@company.test",
+        JsonlSentLedger(tmp_path / "sent.jsonl"),
+        demo_recipients=False,
+        attachment_loader=load,
+    )
+    claim = action(to=recipient, contract_reference="LEASE-123").model_copy(
+        update={"channel": Channel.EMAIL_LESSOR}
+    )
+    assert service._execute(claim).error == "missing_contract"
+    claim.payload["documents"] = [{"id": "lease-id", "sha256": "lease-sha", "kind": "contract"}]
+    assert service._execute(claim).status == "success"
+    (attachment,) = transport.messages[0].iter_attachments()
+    assert attachment.get_filename() == "contract.pdf"
+    assert attachment.get_payload(decode=True) == contract
+
+
 @pytest.mark.parametrize(
     "to,allowed,error",
     [

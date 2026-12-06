@@ -31,7 +31,7 @@ class EmailActionAdapter:
         ai_disclosure: bool = True,
         *,
         demo_recipients: bool = True,
-        invoice_loader: Callable[[str, str], tuple[str, bytes]] | None = None,
+        attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
         disabled: str | None = None,
     ) -> None:
         if channel not in CHANNELS:
@@ -40,9 +40,9 @@ class EmailActionAdapter:
         self.badge = transport.badge
         self.settings_provider, self.sender = settings_provider, sender
         self.ledger, self.ai_disclosure = ledger, ai_disclosure
-        self.demo_recipients, self.invoice_loader, self.disabled = (
+        self.demo_recipients, self.attachment_loader, self.disabled = (
             demo_recipients,
-            invoice_loader,
+            attachment_loader,
             disabled,
         )
 
@@ -149,14 +149,15 @@ class EmailActionAdapter:
                 return self._failure(action, "unknown_outcome_manual_check")
             sent_at = datetime.now(UTC).replace(microsecond=0)
             msg = self._render(action, recipient, cc, documents, message_id, sent_at)
-            if self.invoice_loader is not None:
-                invoices = [doc for doc in documents if doc.get("kind") == "invoice"]
-                if not invoices:
-                    return self._failure(action, "missing_invoice")
+            if self.attachment_loader is not None:
+                kind = "contract" if self.channel == Channel.EMAIL_LESSOR else "invoice"
+                evidence = [doc for doc in documents if doc.get("kind") == kind]
+                if not evidence:
+                    return self._failure(action, f"missing_{kind}")
                 try:
                     total = 0
-                    for doc in invoices:
-                        name, data = self.invoice_loader(doc["id"], doc["sha256"])
+                    for doc in evidence:
+                        name, data = self.attachment_loader(doc["id"], doc["sha256"], kind)
                         total += len(data)
                         if total > 10 * 1024 * 1024:
                             raise ValueError("attachments too large")
@@ -167,7 +168,7 @@ class EmailActionAdapter:
                             filename=Path(name).name,
                         )
                 except (KeyError, OSError, ValueError):
-                    return self._failure(action, "invoice_attachment_unavailable")
+                    return self._failure(action, f"{kind}_attachment_unavailable")
             proof = {
                 "message_id": message_id,
                 "sent_at": sent_at.isoformat(),
@@ -292,7 +293,7 @@ def build_email_adapters(
     ai_disclosure: bool = True,
     *,
     demo_recipients: bool = True,
-    invoice_loader: Callable[[str, str], tuple[str, bytes]] | None = None,
+    attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
     disabled: str | None = None,
 ) -> dict[Channel, EmailActionAdapter]:
     return {
@@ -304,7 +305,7 @@ def build_email_adapters(
             ledger,
             ai_disclosure,
             demo_recipients=demo_recipients,
-            invoice_loader=invoice_loader,
+            attachment_loader=attachment_loader,
             disabled=disabled,
         )
         for c in CHANNELS

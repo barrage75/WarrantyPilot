@@ -16,7 +16,8 @@ fournisseurs liés aux équipements et la liste blanche d'e-mails. Pour les
 canaux fabricant et bailleur, configurez respectivement
 `WP_EMAIL_MANUFACTURER_RECIPIENTS` (objet JSON, clés de marque minuscules) et
 `WP_EMAIL_LESSOR_RECIPIENT`. `WP_EMAIL_COMPANY_NAME` personnalise la signature.
-L'opérateur doit valider chaque envoi réel. Les factures liées sont jointes
+L'opérateur doit valider chaque envoi réel. Les factures liées (ou les contrats
+liés pour le bailleur) sont jointes
 seulement si les fichiers sont disponibles, non mis en quarantaine et conformes
 à leur empreinte. Une tentative dont l'issue SMTP est inconnue est bloquée
 pour vérification humaine, jamais renvoyée à l'aveugle.
@@ -49,9 +50,15 @@ Utilisez un dossier dédié avec une règle de routage et le filtrage de votre
 fournisseur. Warranty lit par lots de 25 messages de moins de 16 Mio. Les
 messages sont marqués après enregistrement durable : mot-clé
 `WarrantyPilotProcessed` si possible, sinon `\\Seen` (seuls les non-lus
-sont alors relevés). Les signalements sont associés uniquement aux adresses
-des personnes déjà enregistrées. Le journal existant dédoublonne par
-`Message-ID`.
+sont alors relevés). Le journal existant dédoublonne par `Message-ID`.
+Une réponse doit référencer un envoi et provenir du domaine de son destinataire.
+Hors démo, un signalement doit provenir de l'adresse enregistrée d'un employé du
+domaine de l'expéditeur configuré (pour Gmail API : `WP_EMAIL_SENDER`). Un
+échec SPF, DKIM ou DMARC dans `Authentication-Results` entraîne un rejet.
+Ces contrôles ne prouvent pas l'identité : configurez le serveur de réception
+pour vérifier ces protocoles et supprimer les en-têtes d'authentification
+externes non fiables. Sans verdict du serveur, seul le contrôle de domaine
+s'applique.
 
 Pour essayer en local : `./demo.sh`, puis **Réglages → Boîte e-mail**.
 Sans compte configuré, aucun e-mail réel n'est envoyé. Pour les tests réseau :

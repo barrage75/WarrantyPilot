@@ -1,3 +1,4 @@
+import asyncio
 import socket
 import socketserver
 import ssl
@@ -7,6 +8,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep
+from uuid import uuid4
 
 import pytest
 from aiosmtpd.controller import Controller
@@ -17,18 +19,21 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from app.actions.email.config import MailConfigError, MailUpdate
 from app.actions.email.internet import PROCESSED
 from app.actions.email.runtime import MailRuntime
-from app.actions.email.transports import parse_message
+from app.actions.email.transports import GmailTransport, parse_message
 from app.api.main import create_app
 from app.contracts.models import Settings
 from app.core.db import create_schema, make_engine, make_session_factory
 from app.core.settings import DEV_MAIL_SECRET_KEY
 from app.core.settings_store import write_settings
-from app.core.tables import mail_settings, people, suppliers
+from app.core.tables import cases, documents, events, mail_settings, people, suppliers
+from app.intake.documents import DocumentIntake
+from app.intake.service import IntakeService
+from app.intake.transports import MaildirInbox
 from tests.auth_helpers import SAMY_ID, login
 from tests.integration.intake.test_evidence_linking import add_supplier, invoice, seed_device
 from tests.integration.intake.test_intake import mail
@@ -231,6 +236,14 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
                     access_role="operator",
                 )
             )
+            session.execute(
+                people.insert().values(
+                    id=str(uuid4()),
+                    name="External",
+                    email="external@elsewhere.test",
+                    access_role="operator",
+                )
+            )
             write_settings(
                 session,
                 Settings(
@@ -251,6 +264,9 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         login(api, person_id=SAMY_ID)
         result = api.put("/api/mailbox", json=config)
         assert result.status_code == 200, result.text
+        login(api, role="operator", person_id=str(employee.id))
+        assert api.post("/api/intake/poll").status_code == 403
+        login(api, person_id=SAMY_ID)
         assert "password" not in result.text and PASSWORD not in api.get("/api/mailbox").text
         with sessions() as session:
             assert PASSWORD not in str(session.scalar(select(mail_settings.c.config)))
@@ -303,28 +319,82 @@ def test_real_mailbox_end_to_end(tmp_path, monkeypatch, app_settings, servers) -
         assert attachment.get_payload(decode=True) == content
 
         reply = mail(
-            "Votre demande est acceptée.",
-            sender="claims@vendor.test",
+            "<p>Votre demande est <b>acceptée</b>.</p><script>refusée</script>",
+            sender="support@vendor.test",
             message_id="<test-3@company.test>",
         )
+        reply.replace_header("Content-Type", "text/html; charset=utf-8")
         reply["In-Reply-To"] = str(sent["Message-ID"])
-        imap.messages[b"3"] = reply.as_bytes()
+        reply.add_attachment(
+            content.replace(b"APP-001", b"APP-002").replace(b"FAKE-001", b"FAKE-002"),
+            maintype="application",
+            subtype="xml",
+            filename="followup.xml",
+        )
+        imap.messages[b"6"] = reply.as_bytes()
+        forged = mail(
+            "Votre demande est refusée.",
+            sender="claims@attacker.test",
+            message_id="<forged-reply@attacker.test>",
+        )
+        forged["In-Reply-To"] = str(sent["Message-ID"])
+        imap.messages[b"3"] = forged.as_bytes()
+        spoofed = mail(
+            "Mon casque est en panne.",
+            sender="employee@company.test",
+            message_id="<spoofed@company.test>",
+        )
+        spoofed["Authentication-Results"] = "mx.company.test; spf=pass; dmarc=fail"
+        imap.messages[b"4"] = spoofed.as_bytes()
+        malformed = mail(
+            "Certainement refusée.",
+            sender="support@vendor.test",
+            message_id="<bad-charset@vendor.test>",
+        )
+        malformed["In-Reply-To"] = str(sent["Message-ID"])
+        malformed.replace_header("Content-Type", "text/plain; charset=no-such-charset")
+        imap.messages[b"5"] = malformed.as_bytes()
+        external = mail(
+            "Mon casque est en panne.",
+            sender="external@elsewhere.test",
+            message_id="<external@elsewhere.test>",
+        )
+        imap.messages[b"9"] = external.as_bytes()
+        with monkeypatch.context() as patch:
+
+            def fail_to_record(*args, **kwargs):
+                raise RuntimeError("simulated follow-up write failure")
+
+            patch.setattr("app.api.routers.mailbox._record_result", fail_to_record)
+            assert api.post("/api/mailbox/poll").status_code == 502
+            assert imap.marked == {b"1", b"2"}
+        with sessions() as session:
+            assert session.scalar(select(func.count()).select_from(documents)) == 2
+            assert session.scalar(select(func.count()).select_from(cases)) == 1
         received = api.post("/api/mailbox/poll")
         assert received.status_code == 200, received.text
         result = received.json()
-        assert result == {"messages": [], "replies": 1}
+        assert result["replies"] == 1
+        assert [item["state"] for item in result["messages"]] == ["duplicate"] * 5
+        with sessions() as session:
+            receipts = list(session.scalars(select(events.c.payload)))
+            assert [
+                entry["outcome"] for entry in receipts if entry.get("kind") == "email_reply"
+            ] == ["accepted"]
+            ignored = {entry.get("reason") for entry in receipts if entry.get("state") == "ignored"}
+            assert {"authentication_failed", "malformed_message", "unknown_sender"} <= ignored
         assert api.get(f"/api/cases/{case_id}").json()["status"] == "tracked"
-        assert imap.marked == {b"1", b"2", b"3"}
+        assert imap.marked == {b"1", b"2", b"3", b"4", b"5", b"6", b"9"}
         assert api.post("/api/mailbox/poll").json() == {"messages": [], "replies": 0}
-        imap.messages[b"4"] = failure.as_bytes()
+        imap.messages[b"7"] = failure.as_bytes()
         assert api.post("/api/mailbox/poll").json()["messages"][0]["state"] == "duplicate"
 
-        imap.messages[b"5"] = mail("Message périodique").as_bytes()
+        imap.messages[b"8"] = mail("Message périodique").as_bytes()
         assert api.put("/api/mailbox", json={**config, "interval_seconds": 1}).status_code == 200
         deadline = monotonic() + 5
-        while b"5" not in imap.marked and monotonic() < deadline:
+        while b"8" not in imap.marked and monotonic() < deadline:
             sleep(0.05)
-        assert b"5" in imap.marked
+        assert b"8" in imap.marked
 
 
 def test_public_demo_key_is_rejected_outside_demo(app_settings, servers) -> None:
@@ -349,3 +419,76 @@ def test_public_demo_key_is_rejected_outside_demo(app_settings, servers) -> None
         assert runtime.resolve()[1].problem == "missing_secret_key"
         with pytest.raises(MailConfigError, match="missing_secret_key"):
             runtime.save(config)
+
+
+@pytest.mark.parametrize("variable", ["WP_MAIL_CONFIG", "WP_MAIL_MICROSOFT"])
+def test_invalid_mail_environment_keeps_api_available(
+    tmp_path, monkeypatch, app_settings, variable
+) -> None:
+    monkeypatch.setenv(variable, "{bad json")
+    engine = make_engine(f"sqlite:///{tmp_path / 'mail.db'}")
+    sessions = make_session_factory(engine)
+    with TestClient(create_app(app_settings, engine, sessions)) as api:
+        with sessions.begin() as session:
+            session.execute(
+                people.insert().values(id=str(SAMY_ID), name="Admin", access_role="admin")
+            )
+        login(api, person_id=SAMY_ID)
+        response = api.get("/api/mailbox")
+        assert response.status_code == 200
+        assert response.json()["mode"] == "error"
+        assert response.json()["problem"] == "invalid_environment"
+
+
+def test_gmail_poll_resolves_and_fetches_off_event_loop(
+    tmp_path, monkeypatch, app_settings
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'mail.db'}")
+    sessions = make_session_factory(engine)
+    application = create_app(app_settings, engine, sessions)
+    with TestClient(application) as api:
+        with sessions.begin() as session:
+            session.execute(
+                people.insert().values(id=str(SAMY_ID), name="Admin", access_role="admin")
+            )
+        login(api, person_id=SAMY_ID)
+        runtime = application.state.mail_runtime
+        resolve = runtime.resolve
+        gmail = GmailTransport(lambda: "", "label")
+
+        def off_loop_resolve():
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
+            return resolve()
+
+        def off_loop_fetch():
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
+            return [mail("Autre", message_id="<gmail@company.test>")]
+
+        monkeypatch.setattr(runtime, "resolve", off_loop_resolve)
+        monkeypatch.setattr(runtime, "gmail", gmail)
+        monkeypatch.setattr(gmail, "fetch_replies", off_loop_fetch)
+        response = api.post("/api/intake/poll")
+        assert response.status_code == 200, response.text
+        assert response.json()["messages"][0]["message_id"] == "<gmail@company.test>"
+
+
+async def test_attachment_preparation_precedes_sqlite_transaction(tmp_path, monkeypatch) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'mail.db'}")
+    create_schema(engine)
+    sessions = make_session_factory(engine)
+    storage = DocumentIntake(tmp_path / "docs")
+    intake = IntakeService(MaildirInbox(tmp_path / "inbox"), storage)
+    bill = mail("Facture jointe")
+    bill.add_attachment(invoice(), maintype="application", subtype="xml", filename="facture.xml")
+    prepare = storage.prepare
+    with sessions() as session:
+
+        async def before_transaction(*args, **kwargs):
+            assert not session.in_transaction()
+            return await prepare(*args, **kwargs)
+
+        monkeypatch.setattr(storage, "prepare", before_transaction)
+        result = await intake.poll(session, messages=[bill])
+        assert result["messages"][0]["state"] == "invoice"

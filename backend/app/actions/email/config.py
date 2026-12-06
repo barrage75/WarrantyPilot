@@ -5,7 +5,7 @@ from typing import Literal
 
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -75,7 +75,7 @@ class MailView(BaseModel):
 def environment() -> MailEnvironment:
     try:
         return MailEnvironment()
-    except ValidationError:
+    except (ValidationError, SettingsError):
         raise MailConfigError("invalid_environment") from None
 
 

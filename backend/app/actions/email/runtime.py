@@ -108,20 +108,20 @@ class MailRuntime:
                 self.ledger,
                 True if live else self.settings.email_ai_disclosure,
                 demo_recipients=not live,
-                invoice_loader=self._invoice if live else None,
+                attachment_loader=self._attachment if live else None,
                 disabled=disabled,
             ).items()
         }
 
-    def _invoice(self, document_id: str, expected_sha: str) -> tuple[str, bytes]:
+    def _attachment(self, document_id: str, expected_sha: str, kind: str) -> tuple[str, bytes]:
         with self.sessions() as session:
             row = session.execute(
                 select(documents.c.filename, documents.c.sha256).where(
-                    documents.c.id == document_id, documents.c.kind == "invoice"
+                    documents.c.id == document_id, documents.c.kind == kind
                 )
             ).one_or_none()
             if row is None or row.sha256 != expected_sha:
-                raise ValueError("invoice changed")
+                raise ValueError("document changed")
             suspicious: ScalarResult[Any] = session.scalars(
                 select(facts.c.value).where(
                     facts.c.document_id == document_id,
@@ -129,7 +129,7 @@ class MailRuntime:
                 )
             )
             if any(suspicious):
-                raise ValueError("quarantined invoice")
+                raise ValueError("quarantined document")
             original = session.scalars(
                 select(events.c.payload["original_filename"].as_string())
                 .where(
@@ -142,7 +142,7 @@ class MailRuntime:
         with path.open("rb") as stream:
             content = stream.read(10 * 1024 * 1024 + 1)
         if len(content) > 10 * 1024 * 1024 or hashlib.sha256(content).hexdigest() != expected_sha:
-            raise ValueError("invalid invoice")
+            raise ValueError("invalid document")
         return original or path.name, content
 
     def check(self, case: Case) -> list[dict[str, Any]]:
