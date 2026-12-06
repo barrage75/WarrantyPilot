@@ -2,6 +2,7 @@ import hmac
 from typing import Annotated
 from uuid import UUID
 
+from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import insert, select
@@ -150,6 +151,7 @@ def workspace_status(session: Session = Depends(get_session)) -> SetupStatus:
 @router.post("/workspace", response_model=SessionInfo, status_code=201)
 def setup_workspace(
     body: SetupRequest,
+    request: Request,
     response: Response,
     session: Session = Depends(get_session),
     settings: AppSettings = Depends(get_app_settings),
@@ -181,7 +183,11 @@ def setup_workspace(
         password_hash=hash_password(body.password),
         role="admin",
     )
-    return issue_session(response, session, operator, settings)
+    result = issue_session(response, session, operator, settings)
+    schedule_changed = getattr(request.app.state, "mail_schedule_changed", None)
+    if schedule_changed is not None:
+        from_thread.run_sync(schedule_changed.set)
+    return result
 
 
 @router.post("/sign-in", response_model=SessionInfo)

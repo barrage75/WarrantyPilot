@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from threading import Lock
-from typing import Any, cast
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -25,15 +25,7 @@ from app.actions.browser.adapter import (
 )
 from app.actions.browser.errors import StepJournalError
 from app.actions.browser.settings import BrowserSettings
-from app.actions.email.adapter import build_email_adapters
-from app.actions.email.ledger import ActionResultsLedger, JsonlSentLedger
-from app.actions.email.replies import EmailReplyChecker
-from app.actions.email.transports import (
-    GmailTransport,
-    LocalSmtpTransport,
-    MailTransport,
-    refresh_token_provider,
-)
+from app.actions.email.runtime import MailRuntime
 from app.actions.manual import ManualAdapter
 from app.api.dependencies import require_session
 from app.api.routers import (
@@ -47,6 +39,7 @@ from app.api.routers import (
     health,
     intake,
     journal,
+    mailbox,
     manufacturers,
     notifications,
     overview,
@@ -58,12 +51,10 @@ from app.api.routers import (
 from app.api.routers.followup import run_followup_tick
 from app.api.security import origin_guard_and_anchor, security_headers_middleware
 from app.contracts.enums import ActionResultStatus, Channel, EventType
-from app.contracts.interfaces import ActionAdapter
-from app.contracts.models import Case, Settings
+from app.contracts.models import Case
 from app.core.db import SessionLocal, create_schema, engine, make_session_factory
 from app.core.journal import append_event, configure_journal_key
 from app.core.settings import AppSettings, assert_secure_configuration, get_settings
-from app.core.settings_store import read_settings
 from app.core.status import recover_interrupted_sends
 from app.core.tables import action_results, actions, events
 from app.core.workspace import DEMO_COMPANY, assert_workspace_configuration
@@ -130,71 +121,6 @@ def _browser_step_recorder(
             raise StepJournalError() from exc
 
     return persist
-
-
-def _build_mail_transport(app_settings: AppSettings) -> MailTransport:
-    credentials = (
-        app_settings.gmail_client_id,
-        app_settings.gmail_client_secret,
-        app_settings.gmail_refresh_token,
-        app_settings.gmail_label_id,
-    )
-    if all(credentials):
-        client_id = app_settings.gmail_client_id
-        client_secret = app_settings.gmail_client_secret
-        refresh_token = app_settings.gmail_refresh_token
-        label_id = app_settings.gmail_label_id
-        assert client_id is not None
-        assert client_secret is not None
-        assert refresh_token is not None
-        assert label_id is not None
-        return GmailTransport(
-            token_provider=refresh_token_provider(
-                client_id.get_secret_value(),
-                client_secret.get_secret_value(),
-                refresh_token.get_secret_value(),
-            ),
-            label_id=label_id,
-        )
-    return LocalSmtpTransport(
-        port=app_settings.smtp_port,
-        maildir_path=app_settings.maildir_path,
-    )
-
-
-def _build_sent_ledger(
-    app_settings: AppSettings,
-    session_factory: sessionmaker[Session],
-) -> JsonlSentLedger:
-    return JsonlSentLedger(
-        app_settings.email_sent_ledger_path,
-        read_ledger=ActionResultsLedger(session_factory),
-    )
-
-
-def _build_email_adapters(
-    app_settings: AppSettings,
-    session_factory: sessionmaker[Session],
-    transport: MailTransport | None = None,
-    ledger: JsonlSentLedger | None = None,
-) -> dict[Channel, ActionAdapter]:
-    def settings_provider() -> Settings:
-        with session_factory() as session:
-            return read_settings(session)
-
-    selected_transport = transport or _build_mail_transport(app_settings)
-    selected_ledger = ledger or _build_sent_ledger(app_settings, session_factory)
-    return cast(
-        dict[Channel, ActionAdapter],
-        build_email_adapters(
-            selected_transport,
-            settings_provider,
-            app_settings.email_sender,
-            selected_ledger,
-            app_settings.email_ai_disclosure,
-            recipient_policy=app_settings.mode,
-        ),
-    )
 
 
 def _resolve_portal_reference(
@@ -273,39 +199,13 @@ def create_app(
         application.state.session_factory = active_session_factory
         application.state.app_settings = active_settings
         application.state.followup_tick_lock = Lock()
+        mail_task = None
         if services is None:
             production = active_settings.is_production
-            gmail_configured = all(
-                (
-                    active_settings.gmail_client_id,
-                    active_settings.gmail_client_secret,
-                    active_settings.gmail_refresh_token,
-                    active_settings.gmail_label_id,
-                    active_settings.email_sender,
-                )
-            )
-            mail_transport = (
-                _build_mail_transport(active_settings)
-                if not production or gmail_configured
-                else None
-            )
-            sent_ledger = _build_sent_ledger(active_settings, active_session_factory)
-            adapters: dict[Channel, ActionAdapter] = {
-                Channel.MANUAL: ManualAdapter(production=production),
-            }
-            if mail_transport is not None:
-                email_adapters = _build_email_adapters(
-                    active_settings, active_session_factory, mail_transport, sent_ledger
-                )
-                if production:
-                    adapters[Channel.EMAIL_RESELLER] = email_adapters[Channel.EMAIL_RESELLER]
-                else:
-                    adapters.update(email_adapters)
-            if not production:
-                adapters[Channel.BROWSER_PORTAL] = BrowserPortalAdapter(
-                    BrowserSettings.from_env(),
-                    on_step=_browser_step_recorder(active_session_factory),
-                )
+            mail_runtime = MailRuntime(active_settings, active_session_factory)
+            application.state.mail_runtime = mail_runtime
+            application.state.mail_poll_lock = asyncio.Lock()
+            application.state.mail_schedule_changed = asyncio.Event()
             application.state.services = {
                 "extractor": ExtractorRegistry(),
                 "rules_engine": DeterministicRulesEngine(
@@ -314,21 +214,30 @@ def create_app(
                     classifier=KeywordIncidentClassifier(),
                 ),
                 "rules": load_rules(DEFAULT_RULES_DIR),
-                "action_adapters": adapters,
+                "action_adapters": {
+                    **(mail_runtime.adapters() if not production else {}),
+                    Channel.MANUAL: ManualAdapter(production=production),
+                },
             }
-            application.state.services["follow_up"] = CompositeFollowUp(
-                email=EmailReplyChecker(
-                    mail_transport,
-                    sent_ledger,
-                    sender=active_settings.email_sender,
+            if not production:
+                application.state.services["action_adapters"][Channel.BROWSER_PORTAL] = (
+                    BrowserPortalAdapter(
+                        BrowserSettings.from_env(),
+                        on_step=_browser_step_recorder(active_session_factory),
+                    )
                 )
-                if mail_transport is not None
-                else None,
+            application.state.services["follow_up"] = CompositeFollowUp(
+                email=mail_runtime,
                 portal=DellPortalFollowUp(
                     lambda case: _resolve_portal_reference(active_session_factory, case)
                 )
                 if not production
                 else None,
+            )
+            mail_task = asyncio.create_task(
+                mailbox.periodic_mailbox(
+                    application, mail_runtime, (await asyncio.to_thread(mail_runtime.resolve))[1]
+                )
             )
         else:
             application.state.services = services
@@ -343,10 +252,11 @@ def create_app(
         try:
             yield
         finally:
-            if task is not None:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+            for background in (mail_task, task):
+                if background is not None:
+                    background.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await background
             if app_engine is None:
                 active_engine.dispose()
 
@@ -404,6 +314,7 @@ def create_app(
         notifications.router,
         purchase_guard.router,
         journal.router,
+        mailbox.router,
         agent.router,
         settings.router,
     ):

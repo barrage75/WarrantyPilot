@@ -243,9 +243,7 @@ def _current_case(application: FastAPI, case_id: UUID) -> Case | None:
         return _case_from_row(session, row) if row is not None else None
 
 
-def _run_followup_tick(application: FastAPI) -> dict[str, int]:
-    services = application.state.services
-    checker = services["follow_up"]
+def active_followup_cases(application: FastAPI) -> list[Case]:
     with application.state.session_factory() as session:
         rows = (
             session.execute(
@@ -256,7 +254,13 @@ def _run_followup_tick(application: FastAPI) -> dict[str, int]:
             .mappings()
             .all()
         )
-        active_cases = [_case_from_row(session, row) for row in rows]
+        return [_case_from_row(session, row) for row in rows]
+
+
+def _run_followup_tick(application: FastAPI) -> dict[str, int]:
+    services = application.state.services
+    checker = services["follow_up"]
+    active_cases = active_followup_cases(application)
 
     logged = 0
     transitions = 0

@@ -318,9 +318,9 @@ class Orchestrator:
                 )
                 if self.app_settings.is_production:
                     channel = verdict.channel or case.channel
-                    if channel != Channel.EMAIL_RESELLER or not (
+                    if not (
                         channel in self.action_adapters
-                        and self._reseller_email(session, case) is not None
+                        and self._email_recipient(session, case, channel) is not None
                     ):
                         verdict = verdict.model_copy(
                             update={"channel": Channel.MANUAL, "target_url": None}
@@ -361,6 +361,8 @@ class Orchestrator:
             )
             action_channel = verdict.channel or case.channel
             policy_settings = self._load_policy_settings(session)
+            if self.app_settings.is_production and action_channel.value.startswith("email"):
+                policy_settings = policy_settings.model_copy(update={"auto_send_threshold_eur": 0})
             suspicious_signal = any(
                 fact.field in {FactField.SECURITY_SUSPICIOUS.value, "suspicious"}
                 and bool(fact.value)
@@ -520,14 +522,36 @@ class Orchestrator:
 
         return case, action, adapter
 
-    def _reseller_email(self, session: Session, case: Case) -> str | None:
-        email = session.execute(
-            select(suppliers.c.email)
-            .join(equipment_suppliers, equipment_suppliers.c.supplier_id == suppliers.c.id)
-            .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
-        ).scalar_one_or_none()
-        if not self.app_settings.is_production:
-            return str(email) if email is not None else "warranty@revendeur-test.example"
+    def _email_recipient(self, session: Session, case: Case, channel: Channel) -> str | None:
+        production = self.app_settings.is_production
+        if channel == Channel.EMAIL_RESELLER:
+            email = (
+                session.execute(
+                    select(suppliers.c.email)
+                    .join(equipment_suppliers, equipment_suppliers.c.supplier_id == suppliers.c.id)
+                    .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
+                )
+                .scalars()
+                .first()
+            )
+            if not production:
+                return str(email) if email else "warranty@revendeur-test.example"
+        elif channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
+            brand = session.scalar(
+                select(equipment_table.c.brand).where(
+                    equipment_table.c.id == str(case.equipment_id)
+                )
+            )
+            brand = str(brand).casefold() if brand else "jabra"
+            if not production:
+                return f"support@{brand}.example"
+            email = self.app_settings.email_manufacturer_recipients.get(brand)
+        elif channel == Channel.EMAIL_LESSOR:
+            if not production:
+                return "support@locaprint-test.example"
+            email = self.app_settings.email_lessor_recipient
+        else:
+            return None
         if not email:
             return None
         address = str(email)
@@ -585,14 +609,7 @@ class Orchestrator:
         production = self.app_settings.is_production
         identity = company_identity(session, self.app_settings)
         adapter = self.action_adapters.get(channel)
-        recipient: str | None = None
-        if channel == Channel.EMAIL_RESELLER:
-            recipient = self._reseller_email(session, case)
-        elif not production and channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
-            brand = str(equipment_row.brand).casefold() if equipment_row is not None else "jabra"
-            recipient = f"support@{brand}.example"
-        elif not production and channel == Channel.EMAIL_LESSOR:
-            recipient = "support@locaprint-test.example"
+        recipient = self._email_recipient(session, case, channel)
 
         if channel == Channel.BROWSER_PORTAL:
             target = str(equipment_row.serial) if equipment_row is not None else "unknown"

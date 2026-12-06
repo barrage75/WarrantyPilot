@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/manufacturers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalogue */
+        get: operations["catalogue_api_manufacturers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -684,6 +701,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Mailbox */
+        get: operations["read_mailbox_api_mailbox_get"];
+        /** Update Mailbox */
+        put: operations["update_mailbox_api_mailbox_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Mailbox */
+        post: operations["test_mailbox_api_mailbox_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll Now */
+        post: operations["poll_now_api_mailbox_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/status": {
         parameters: {
             query?: never;
@@ -1010,6 +1079,25 @@ export interface components {
             /** Person Id */
             person_id?: string | null;
         };
+        /** ConnectionResult */
+        ConnectionResult: {
+            /** Ok */
+            ok: boolean;
+            /** Stage */
+            stage: string;
+            /** Detail */
+            detail: string;
+        };
+        /** Contact */
+        Contact: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Value */
+            value: string;
+        };
         /**
          * Coverage
          * @enum {string}
@@ -1096,7 +1184,21 @@ export interface components {
          * DocumentSource
          * @enum {string}
          */
-        DocumentSource: "upload" | "gmail" | "facturx";
+        DocumentSource: "upload" | "gmail" | "email" | "facturx";
+        /** Endpoint */
+        Endpoint: {
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /**
+             * Security
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /** Username */
+            username: string;
+        };
         /** Equipment */
         Equipment: {
             /**
@@ -1259,6 +1361,49 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MailConfig */
+        MailConfig: {
+            smtp: components["schemas"]["Endpoint"];
+            imap: components["schemas"]["Endpoint"];
+            /**
+             * Sender
+             * @default
+             */
+            sender: string;
+            /**
+             * Folder
+             * @default INBOX
+             */
+            folder: string;
+            /**
+             * Interval Seconds
+             * @default 300
+             */
+            interval_seconds: number;
+        };
+        /** MailView */
+        MailView: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "local" | "gmail" | "smtp_imap" | "error";
+            /** Source */
+            source?: ("database" | "environment") | null;
+            config?: components["schemas"]["MailConfig"] | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Can Save
+             * @default false
+             */
+            can_save: boolean;
+            /**
+             * Demo Mode
+             * @default true
+             */
+            demo_mode: boolean;
+        };
         /** ManualProofRequest */
         ManualProofRequest: {
             /** Person Id */
@@ -1283,6 +1428,40 @@ export interface components {
         ManualTakeoverRequest: {
             /** Person Id */
             person_id?: string | null;
+        };
+        /** Manufacturer */
+        Manufacturer: {
+            /** Id */
+            id: string;
+            /** Brand */
+            brand: string;
+            /** Version */
+            version: string;
+            /**
+             * Consulted On
+             * Format: date
+             */
+            consulted_on: string;
+            /** Aliases */
+            aliases: string[];
+            /** Families */
+            families: string[];
+            /** Products */
+            products: components["schemas"]["Product"][];
+            /**
+             * Start Event
+             * @default purchase_date
+             * @enum {string}
+             */
+            start_event: "purchase_date" | "ship_date";
+            proof: components["schemas"]["Terms"] | null;
+            exclusions: components["schemas"]["Terms"] | null;
+            /** Extensions */
+            extensions: components["schemas"]["Contact"][];
+            portal: components["schemas"]["Contact"] | null;
+            form: components["schemas"]["Contact"] | null;
+            email: components["schemas"]["Contact"] | null;
+            phone: components["schemas"]["Contact"] | null;
         };
         /** Notification */
         Notification: {
@@ -1343,6 +1522,22 @@ export interface components {
          * @enum {string}
          */
         PolicyOutcome: "auto_send" | "needs_validation" | "blocked";
+        /** Product */
+        Product: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Name */
+            name: string;
+            /** Months */
+            months: number | null;
+            /** Qualifier */
+            qualifier?: ("model_dependent" | "lifetime" | "on_label" | "minimum" | "confirm_france") | null;
+            /** Match */
+            match: string[];
+        };
         /** Provenance */
         Provenance: {
             /**
@@ -1600,6 +1795,21 @@ export interface components {
             /** Browser Allowed Origins */
             browser_allowed_origins?: string[];
         };
+        /** Terms */
+        Terms: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Fields */
+            fields: string[];
+        };
+        /** TestResult */
+        TestResult: {
+            smtp: components["schemas"]["ConnectionResult"];
+            imap: components["schemas"]["ConnectionResult"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1801,6 +2011,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalogue_api_manufacturers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Manufacturer"][];
                 };
             };
         };
@@ -2746,6 +2976,88 @@ export interface operations {
         };
     };
     anchor_journal_api_journal_anchor_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    read_mailbox_api_mailbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    update_mailbox_api_mailbox_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    test_mailbox_api_mailbox_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResult"];
+                };
+            };
+        };
+    };
+    poll_now_api_mailbox_poll_post: {
         parameters: {
             query?: never;
             header?: never;

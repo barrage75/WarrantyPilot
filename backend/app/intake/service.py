@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from email.errors import MessageError
 from email.message import EmailMessage
 from email.utils import getaddresses
 from typing import TYPE_CHECKING
@@ -13,10 +18,10 @@ from sqlalchemy.orm import Session
 from app.contracts.enums import DocumentSource, EventType
 from app.core.journal import append_event
 from app.core.tables import accounts, cases, events, people
-from app.core.workspace import DEMO_DOMAIN, company_identity
+from app.core.workspace import DEMO_DOMAIN, read_workspace
 from app.intake.chat_bridge import create_failure
-from app.intake.classifier import Classifier
-from app.intake.documents import DocumentIntake, InvalidDocument, inspect_document_async
+from app.intake.classifier import Classifier, suspicious_text
+from app.intake.documents import DocumentIntake, InvalidDocument, PreparedDocument
 from app.intake.transports import Inbox
 
 if TYPE_CHECKING:
@@ -25,37 +30,70 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+@dataclass
+class PreparedMessage:
+    result: dict[str, object]
+    attachments: list[tuple[bytes, PreparedDocument]]
+    failure: tuple[str, str] | None = None
+
+
 class IntakeService:
     def __init__(
         self,
         inbox: Inbox,
         documents: DocumentIntake,
         classifier: Classifier | None = None,
+        *,
+        company_only: bool = False,
+        document_source: DocumentSource = DocumentSource.GMAIL,
     ) -> None:
         self.inbox = inbox
         self.documents = documents
         self.classifier = classifier or Classifier()
+        self.company_only, self.document_source = company_only, document_source
+
+    @staticmethod
+    def _workspace_domain(orchestrator: Orchestrator) -> str:
+        with orchestrator.session_factory() as session:
+            workspace = read_workspace(session)
+            return workspace.email_domain if workspace is not None else ""
 
     async def poll(
-        self, session: Session, *, orchestrator: Orchestrator | None = None
+        self,
+        session: Session,
+        *,
+        orchestrator: Orchestrator | None = None,
+        messages: Iterable[EmailMessage] | None = None,
+        replies: Mapping[str, str] | None = None,
     ) -> dict[str, object]:
         results: list[dict[str, object]] = []
         case_ids: set[str] = set()
         production = orchestrator is not None and orchestrator.app_settings.is_production
         domain = (
-            company_identity(session, orchestrator.app_settings).email_domain
-            if orchestrator is not None and production
+            await asyncio.to_thread(self._workspace_domain, orchestrator)
+            if production and orchestrator is not None
             else DEMO_DOMAIN
         )
-        # The repository's SQLite engine starts BEGIN IMMEDIATE on first use.
-        # Receipt and all domain changes commit together, serializing other pollers.
-        session.connection()
-        for message in self.inbox.fetch_replies():
-            raw = message.as_bytes()
+        if messages is None:
+            messages = await asyncio.to_thread(lambda: list(self.inbox.fetch_replies()))
+        batch = []
+        for message in messages:
             ids = message.get_all("Message-ID", [])
             message_id = str(ids[0]).strip() if len(ids) == 1 else ""
-            # Missing/ambiguous headers still get a durable receipt by content digest.
-            identity = message_id if message_id else "sha256:" + hashlib.sha256(raw).hexdigest()
+            identity = message_id or "sha256:" + hashlib.sha256(message.as_bytes()).hexdigest()
+            prepared = (
+                await self._prepare(
+                    message, (replies or {}).get(message_id), domain=domain, production=production
+                )
+                if message_id
+                else PreparedMessage({"state": "ignored", "reason": "invalid_message_id"}, [])
+            )
+            batch.append((identity, prepared))
+        if not batch:
+            return {"messages": []}
+        # BEGIN IMMEDIATE protects the durable receipt and domain changes, not parsing.
+        session.connection()
+        for identity, prepared in batch:
             previous = session.execute(
                 select(events.c.case_id).where(
                     events.c.actor == "system",
@@ -74,11 +112,7 @@ class IntakeService:
                     case_ids.add(previous.case_id)
                 results.append({"message_id": identity, "state": "duplicate"})
                 continue
-            result = (
-                {"state": "ignored", "reason": "invalid_message_id"}
-                if not message_id
-                else await self._process(session, message, domain=domain, production=production)
-            )
+            result = await self._store(session, prepared, production=production)
             append_event(
                 session,
                 EventType.INTAKE_MESSAGE_RECEIVED,
@@ -92,7 +126,7 @@ class IntakeService:
             )
             if result.get("state") in {"ignored", "quarantined"}:
                 logger.info("intake %s reason=%s", result["state"], result.get("reason", ""))
-            if result.get("case_id"):
+            if result.get("case_id") and result.get("state") == "failure":
                 case_ids.add(str(result["case_id"]))
             results.append({"message_id": identity, **result})
         pending: list[str] = (
@@ -117,56 +151,80 @@ class IntakeService:
                         result["verdict"] = case.verdict.value.value
         return {"messages": results}
 
-    async def _process(
-        self, session: Session, message: EmailMessage, *, domain: str, production: bool
-    ) -> dict[str, object]:
+    async def _prepare(
+        self, message: EmailMessage, reply_case: str | None, *, domain: str, production: bool
+    ) -> PreparedMessage:
         addresses = getaddresses([str(header) for header in message.get_all("From", [])])
         sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
-        accepted_domain = sender.rpartition("@")[2] == domain
-        if production and not accepted_domain:
-            return {"state": "ignored", "reason": "unknown_sender"}
+        accepted_domain = bool(sender and domain and sender.rpartition("@")[2] == domain)
+        if production and self.company_only and not accepted_domain and reply_case is None:
+            return PreparedMessage({"state": "ignored", "reason": "unknown_sender"}, [])
         bodies: list[str] = [str(message.get("Subject", ""))]
-        attachments: list[tuple[str, bytes, tuple[str, str, bool]]] = []
+        candidates: list[tuple[str, bytes]] = []
         rejected: list[str] = []
-        for part in message.walk():
-            if part.is_multipart():
-                continue
-            filename = part.get_filename()
-            if filename is not None or part.get_content_disposition() == "attachment":
-                content = part.get_payload(decode=True)
-                payload = content if isinstance(content, bytes) else b""
-                try:
-                    inspection = await inspect_document_async(filename or "", payload)
-                except InvalidDocument:
-                    rejected.append("invalid_attachment")
-                else:
-                    attachments.append((filename or "", payload, inspection))
-            elif part.get_content_maintype() == "text":
-                content = part.get_content()
-                if isinstance(content, str):
-                    # Scan every text alternative, including HTML, before classification.
-                    bodies.append(content)
+        try:
+            for part in message.walk():
+                if part.is_multipart():
+                    continue
+                filename = part.get_filename()
+                if filename is not None or part.get_content_disposition() == "attachment":
+                    content = part.get_payload(decode=True)
+                    candidates.append(
+                        (filename or "", content if isinstance(content, bytes) else b"")
+                    )
+                elif part.get_content_maintype() == "text":
+                    content = part.get_content()
+                    if isinstance(content, str):
+                        bodies.append(content)
+        except (LookupError, MessageError, ValueError):
+            return PreparedMessage({"state": "ignored", "reason": "malformed_message"}, [])
         text = "\n".join(bodies)
+        if suspicious_text(text):
+            return PreparedMessage({"state": "quarantined", "reason": "suspicious_body"}, [])
+        attachments = []
+        for name, content in candidates:
+            try:
+                document = await self.documents.prepare(name, content, source=self.document_source)
+            except InvalidDocument:
+                rejected.append("invalid_attachment")
+            else:
+                attachments.append((content, document))
+        if reply_case is not None:
+            return PreparedMessage(
+                {"state": "reply", "case_id": reply_case, "rejected": rejected}, attachments
+            )
         classification = self.classifier.classify(text, has_invoice=bool(attachments))
         if classification.suspicious:
-            return {"state": "quarantined", "reason": "suspicious_body"}
+            return PreparedMessage({"state": "quarantined", "reason": "suspicious_body"}, [])
         if classification.kind == "invoice":
-            documents = []
-            for name, content, inspection in attachments:
-                documents.append(
-                    await self.documents.ingest_async(
-                        session,
-                        name,
-                        content,
-                        source=DocumentSource.GMAIL,
-                        inspection=inspection,
-                    )
-                )
-            return {"state": "invoice", "documents": documents, "rejected": rejected}
+            return PreparedMessage({"state": "invoice", "rejected": rejected}, attachments)
         if classification.kind != "failure":
-            return {"state": "ignored", "reason": "other", "rejected": rejected}
+            return PreparedMessage(
+                {"state": "ignored", "reason": "other", "rejected": rejected}, []
+            )
         if not accepted_domain:
-            return {"state": "ignored", "reason": "unknown_sender"}
+            return PreparedMessage({"state": "ignored", "reason": "unknown_sender"}, [])
+        if production and any(
+            re.search(r";\s*(?:dmarc|spf|dkim)(?:/\d+)?\s*=\s*fail\b", str(header), re.I)
+            for header in message.get_all("Authentication-Results", [])
+        ):
+            return PreparedMessage({"state": "ignored", "reason": "authentication_failed"}, [])
+        return PreparedMessage({"state": "failure"}, [], (sender, text))
+
+    async def _store(
+        self, session: Session, prepared: PreparedMessage, *, production: bool
+    ) -> dict[str, object]:
+        if prepared.result["state"] in {"invoice", "reply"}:
+            return {
+                **prepared.result,
+                "documents": [
+                    self.documents.store_prepared(session, content, self.document_source, document)
+                    for content, document in prepared.attachments
+                ],
+            }
+        if prepared.failure is None:
+            return prepared.result
+        sender, text = prepared.failure
         query = select(people.c.id).where(func.lower(people.c.email) == sender)
         if production:
             query = query.join(accounts, accounts.c.person_id == people.c.id).where(

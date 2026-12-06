@@ -1,3 +1,4 @@
+import hashlib
 import mailbox
 import secrets
 import time
@@ -10,8 +11,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import insert, select, update
 
 from app.api.main import create_app
-from app.contracts.enums import Channel, EventType, RealityBadge, VerdictValue
-from app.contracts.models import Settings, Verdict
+from app.contracts.enums import (
+    Channel,
+    DocumentKind,
+    DocumentSource,
+    EventType,
+    RealityBadge,
+    VerdictValue,
+)
+from app.contracts.models import Document, Settings, Verdict
 from app.core.accounts import LOGIN_ACCOUNT_LIMIT
 from app.core.orchestrator import Orchestrator
 from app.core.settings import InsecureConfigurationError, assert_secure_configuration
@@ -19,7 +27,9 @@ from app.core.settings_store import write_settings
 from app.core.tables import (
     accounts,
     cases,
+    documents,
     equipment,
+    equipment_documents,
     equipment_suppliers,
     events,
     people,
@@ -370,7 +380,15 @@ def test_production_manual_claim_uses_workspace_contact(production, session_fact
     ],
 )
 def test_approved_reseller_claim_recipient_policy(
-    mode, recipient, allowlisted, sent, app_settings, db_engine, session_factory, monkeypatch
+    mode,
+    recipient,
+    allowlisted,
+    sent,
+    app_settings,
+    db_engine,
+    session_factory,
+    monkeypatch,
+    tmp_path,
 ):
     key = secrets.token_urlsafe(32)
     settings = app_settings.model_validate(
@@ -404,7 +422,7 @@ def test_approved_reseller_claim_recipient_policy(
         def fetch_replies(self):
             return []
 
-    monkeypatch.setattr("app.api.main._build_mail_transport", lambda _: FakeTransport())
+    monkeypatch.setattr("app.actions.email.runtime.GmailTransport", lambda *_: FakeTransport())
     monkeypatch.setattr(
         Orchestrator,
         "_evaluate_verdict",
@@ -423,6 +441,16 @@ def test_approved_reseller_claim_recipient_policy(
         else:
             person = login(client).person_id
         equipment_id, supplier_id = str(uuid4()), str(uuid4())
+        invoice_bytes = b"%PDF-local test attachment"
+        invoice_path = tmp_path / "invoice.pdf"
+        invoice_path.write_bytes(invoice_bytes)
+        invoice = Document(
+            kind=DocumentKind.INVOICE,
+            source=DocumentSource.UPLOAD,
+            filename=str(invoice_path),
+            sha256=hashlib.sha256(invoice_bytes).hexdigest(),
+            mime="application/pdf",
+        )
         with session_factory.begin() as session:
             write_settings(session, Settings(email_allowlist=[allowlisted]))
             session.execute(
@@ -454,6 +482,12 @@ def test_approved_reseller_claim_recipient_policy(
                     equipment_id=equipment_id, supplier_id=supplier_id
                 )
             )
+            session.execute(insert(documents).values(**invoice.model_dump(mode="json")))
+            session.execute(
+                insert(equipment_documents).values(
+                    equipment_id=equipment_id, document_id=str(invoice.id)
+                )
+            )
         conversation_id = client.post("/api/chat/conversations").json()["id"]
         report = client.post(
             f"/api/chat/conversations/{conversation_id}/messages",
@@ -470,6 +504,12 @@ def test_approved_reseller_claim_recipient_policy(
         if sent:
             assert entry["results"][0]["status"] == "success"
             assert [message["To"] for message in sent_messages] == [recipient]
+            if mode == "production":
+                assert sent_messages[0]["From"] == "camille@orion.fr"
+                assert (
+                    next(sent_messages[0].iter_attachments()).get_payload(decode=True)
+                    == invoice_bytes
+                )
         else:
             expected = (
                 "recipient_not_allowed"

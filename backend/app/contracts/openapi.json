@@ -197,6 +197,31 @@
         }
       }
     },
+    "/api/manufacturers": {
+      "get": {
+        "tags": [
+          "manufacturers"
+        ],
+        "summary": "Catalogue",
+        "operationId": "catalogue_api_manufacturers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Manufacturer"
+                  },
+                  "type": "array",
+                  "title": "Response Catalogue Api Manufacturers Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/documents": {
       "get": {
         "tags": [
@@ -1496,6 +1521,90 @@
         }
       }
     },
+    "/api/mailbox": {
+      "get": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Read Mailbox",
+        "operationId": "read_mailbox_api_mailbox_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Update Mailbox",
+        "operationId": "update_mailbox_api_mailbox_put",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mailbox/test": {
+      "post": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Test Mailbox",
+        "operationId": "test_mailbox_api_mailbox_test_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mailbox/poll": {
+      "post": {
+        "tags": [
+          "mailbox"
+        ],
+        "summary": "Poll Now",
+        "operationId": "poll_now_api_mailbox_poll_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Poll Now Api Mailbox Poll Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agent/status": {
       "get": {
         "summary": "Agent Status",
@@ -2237,6 +2346,51 @@
         "type": "object",
         "title": "ChecklistStepUpdate"
       },
+      "ConnectionResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "stage",
+          "detail"
+        ],
+        "title": "ConnectionResult"
+      },
+      "Contact": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "value"
+        ],
+        "title": "Contact"
+      },
       "Coverage": {
         "type": "string",
         "enum": [
@@ -2452,9 +2606,50 @@
         "enum": [
           "upload",
           "gmail",
+          "email",
           "facturx"
         ],
         "title": "DocumentSource"
+      },
+      "Endpoint": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-zA-Z0-9.:-]+$",
+            "title": "Host"
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port"
+          },
+          "security": {
+            "type": "string",
+            "enum": [
+              "starttls",
+              "ssl"
+            ],
+            "title": "Security"
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^[^\\x00\\r\\n]+$",
+            "title": "Username"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "security",
+          "username"
+        ],
+        "title": "Endpoint"
       },
       "Equipment": {
         "properties": {
@@ -2930,6 +3125,109 @@
         ],
         "title": "LoginRequest"
       },
+      "MailConfig": {
+        "properties": {
+          "smtp": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/Endpoint"
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^(?:[^\\s@<>;,]+@[^\\s@<>;,]+)?$",
+            "title": "Sender",
+            "default": ""
+          },
+          "folder": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Folder",
+            "default": "INBOX"
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Interval Seconds",
+            "default": 300
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "smtp",
+          "imap"
+        ],
+        "title": "MailConfig"
+      },
+      "MailView": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "gmail",
+              "smtp_imap",
+              "error"
+            ],
+            "title": "Mode"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "database",
+                  "environment"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MailConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "can_save": {
+            "type": "boolean",
+            "title": "Can Save",
+            "default": false
+          },
+          "demo_mode": {
+            "type": "boolean",
+            "title": "Demo Mode",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "MailView"
+      },
       "ManualProofRequest": {
         "properties": {
           "person_id": {
@@ -3008,6 +3306,143 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ManualTakeoverRequest"
+      },
+      "Manufacturer": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "brand": {
+            "type": "string",
+            "title": "Brand"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "consulted_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Consulted On"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "families": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Families"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "type": "array",
+            "title": "Products"
+          },
+          "start_event": {
+            "type": "string",
+            "enum": [
+              "purchase_date",
+              "ship_date"
+            ],
+            "title": "Start Event",
+            "default": "purchase_date"
+          },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Terms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exclusions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Terms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extensions": {
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            },
+            "type": "array",
+            "title": "Extensions"
+          },
+          "portal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "form": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "brand",
+          "version",
+          "consulted_on",
+          "aliases",
+          "families",
+          "products",
+          "proof",
+          "exclusions",
+          "extensions",
+          "portal",
+          "form",
+          "email",
+          "phone"
+        ],
+        "title": "Manufacturer"
       },
       "Notification": {
         "properties": {
@@ -3187,6 +3622,67 @@
           "blocked"
         ],
         "title": "PolicyOutcome"
+      },
+      "Product": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months"
+          },
+          "qualifier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_dependent",
+                  "lifetime",
+                  "on_label",
+                  "minimum",
+                  "confirm_france"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualifier"
+          },
+          "match": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Match"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "name",
+          "months",
+          "match"
+        ],
+        "title": "Product"
       },
       "Provenance": {
         "properties": {
@@ -3887,6 +4383,47 @@
         "additionalProperties": false,
         "type": "object",
         "title": "Settings"
+      },
+      "Terms": {
+        "properties": {
+          "source_url": {
+            "type": "string",
+            "maxLength": 2083,
+            "minLength": 1,
+            "format": "uri",
+            "title": "Source Url"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_url",
+          "fields"
+        ],
+        "title": "Terms"
+      },
+      "TestResult": {
+        "properties": {
+          "smtp": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "smtp",
+          "imap"
+        ],
+        "title": "TestResult"
       },
       "ValidationError": {
         "properties": {

@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from app.actions.email.ledger import SentLedger
@@ -30,8 +31,9 @@ class EmailActionAdapter:
         sender: str,
         ledger: SentLedger,
         ai_disclosure: bool = True,
-        *,
         recipient_policy: RecipientPolicy = "demo",
+        attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
+        disabled: str | None = None,
     ) -> None:
         if channel not in CHANNELS:
             raise ValueError("Canal e-mail requis")
@@ -40,6 +42,7 @@ class EmailActionAdapter:
         self.settings_provider, self.sender = settings_provider, sender
         self.ledger, self.ai_disclosure = ledger, ai_disclosure
         self.recipient_policy = recipient_policy
+        self.attachment_loader, self.disabled = attachment_loader, disabled
 
     async def execute(self, action: Action) -> ActionResult:
         try:
@@ -53,6 +56,8 @@ class EmailActionAdapter:
         )
 
     def _execute(self, action: Action) -> ActionResult:
+        if self.disabled:
+            return self._failure(action, self.disabled)
         payload = action.payload
         string_fields = (
             "language",
@@ -142,6 +147,26 @@ class EmailActionAdapter:
                 return self._failure(action, "unknown_outcome_manual_check")
             sent_at = datetime.now(UTC).replace(microsecond=0)
             msg = self._render(action, recipient, cc, documents, message_id, sent_at)
+            if self.attachment_loader is not None:
+                kind = "contract" if self.channel == Channel.EMAIL_LESSOR else "invoice"
+                evidence = [doc for doc in documents if doc.get("kind") == kind]
+                if not evidence:
+                    return self._failure(action, f"missing_{kind}")
+                try:
+                    total = 0
+                    for doc in evidence:
+                        name, data = self.attachment_loader(doc["id"], doc["sha256"], kind)
+                        total += len(data)
+                        if total > 10 * 1024 * 1024:
+                            raise ValueError("attachments too large")
+                        msg.add_attachment(
+                            data,
+                            maintype="application",
+                            subtype="pdf" if data.startswith(b"%PDF-") else "xml",
+                            filename=Path(name).name,
+                        )
+                except (KeyError, OSError, ValueError):
+                    return self._failure(action, f"{kind}_attachment_unavailable")
             proof = {
                 "message_id": message_id,
                 "sent_at": sent_at.isoformat(),
@@ -194,7 +219,8 @@ class EmailActionAdapter:
             msg[key] = value
         if cc:
             msg["Cc"] = ", ".join(cc)
-        company = p.get("company_name", "Appelia")
+        demo = self.recipient_policy == "demo"
+        company = p.get("company_name", "Appelia" if demo else "")
         contact = p.get("contact_email")
         if isinstance(contact, str) and contact:
             msg["Reply-To"] = contact
@@ -253,13 +279,13 @@ class EmailActionAdapter:
         if p.get("company_siren"):
             lines.append(f"SIREN: {p['company_siren']}")
         if self.ai_disclosure:
-            represented_company = company if contact else "Appelia"
             msg["X-WarrantyPilot-AI"] = "generated"
             lines.append(
-                f"Prepared with AI assistance (WarrantyPilot) on behalf of {represented_company}"
+                "Prepared with AI assistance (WarrantyPilot) on behalf of "
+                + ("Appelia" if demo else company)
                 if english
-                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte de "
-                f"{represented_company}"
+                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte "
+                + ("d'Appelia" if demo else f"de {company}")
             )
         msg.set_content("\n".join(lines))
         return msg
@@ -273,6 +299,8 @@ def build_email_adapters(
     ai_disclosure: bool = True,
     *,
     recipient_policy: RecipientPolicy = "demo",
+    attachment_loader: Callable[[str, str, str], tuple[str, bytes]] | None = None,
+    disabled: str | None = None,
 ) -> dict[Channel, EmailActionAdapter]:
     return {
         c: EmailActionAdapter(
@@ -283,6 +311,8 @@ def build_email_adapters(
             ledger,
             ai_disclosure,
             recipient_policy=recipient_policy,
+            attachment_loader=attachment_loader,
+            disabled=disabled,
         )
         for c in CHANNELS
     }

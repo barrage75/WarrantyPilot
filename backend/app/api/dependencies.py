@@ -2,7 +2,7 @@ from collections.abc import Generator
 from typing import cast
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -39,16 +39,24 @@ def get_app_settings(request: Request) -> AppSettings:
 
 
 def get_orchestrator(request: Request) -> Orchestrator:
-    services = request.app.state.services
+    return orchestrator_for(request.app)
+
+
+def orchestrator_for(application: FastAPI) -> Orchestrator:
+    services = application.state.services
     rules = services.get("rules")
     if rules is None:
         rules = load_rules(DEFAULT_RULES_DIR)
+    mail = getattr(application.state, "mail_runtime", None)
+    adapters = services["action_adapters"]
+    if mail is not None:
+        adapters = {**adapters, **mail.adapters()}
     return Orchestrator(
-        session_factory=request.app.state.session_factory,
+        session_factory=application.state.session_factory,
         extractor=services["extractor"],
         rules_engine=services["rules_engine"],
-        action_adapters=services["action_adapters"],
-        app_settings=request.app.state.app_settings,
+        action_adapters=adapters,
+        app_settings=application.state.app_settings,
         rules=rules,
     )
 
