@@ -22,7 +22,7 @@ class BrowserEngine(StrEnum):
 
 class BrowserSettings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="WP_BROWSER_", extra="ignore", populate_by_name=True
+        env_prefix="WP_BROWSER_", env_file=".env", extra="ignore", populate_by_name=True
     )
 
     browser_engine: BrowserEngine = Field(
