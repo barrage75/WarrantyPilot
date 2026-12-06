@@ -14,7 +14,14 @@ export async function loginUi(page: Page, person = SAMY) {
 }
 export async function resetFromUi(page: Page) {
  if (await page.getByRole("heading", { name: "Connexion opérateur" }).isVisible().catch(() => false) || page.url() === "about:blank") await loginUi(page);
- await page.goto("/demo");
+ const startup = ["/api/demo/preflight", "/api/notifications", "/api/agent/status", "/api/journal/verify"].map(path =>
+  page.waitForResponse(response => response.request().method() === "GET" && new URL(response.url()).pathname === path),
+ );
+ const [responses] = await Promise.all([Promise.all(startup), page.goto("/demo")]);
+ for (const response of responses) {
+  expect(response.ok(), new URL(response.url()).pathname).toBeTruthy();
+  expect(await response.finished(), new URL(response.url()).pathname).toBeNull();
+ }
  await page.getByRole("button", { name: "Réinitialiser la démo", exact: true }).click();
  await page.getByRole("dialog").getByRole("button", { name: "Confirmer la remise à zéro" }).click();
  await expect(page.getByText(/Démo réinitialisée. Le journal précédent a été archivé/)).toBeVisible();
