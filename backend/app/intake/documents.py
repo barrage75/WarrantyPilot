@@ -259,6 +259,10 @@ class DocumentIntake:
                 extracted.extend(security_fact(document, report))
         elif not report.suspicious and (mime in IMAGE_MIMES or mime == "application/pdf"):
             extracted, ocr_engine = self._extract_invoice(document, content, mime)
+            if ocr_engine == "tesseract" and not any(
+                fact.field != FactField.SECURITY_SUSPICIOUS for fact in extracted
+            ):
+                return report, extracted, "pending_extraction", ocr_engine
             if not extracted:
                 state = "pending_extraction"
         elif not report.suspicious:
