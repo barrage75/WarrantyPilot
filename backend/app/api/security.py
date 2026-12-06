@@ -37,6 +37,37 @@ def foreign_origin(request: Request, allowed: list[str]) -> str | None:
     return None
 
 
+DEFAULT_CSP = (
+    "default-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+
+async def security_headers_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Content-Security-Policy", DEFAULT_CSP)
+    settings = request.app.state.app_settings
+    if settings.effective_cookie_secure():
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
 async def origin_guard_and_anchor(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
@@ -44,7 +75,7 @@ async def origin_guard_and_anchor(
     if request.method in SAFE_METHODS:
         return await call_next(request)
     settings = request.app.state.app_settings
-    if foreign_origin(request, settings.cors_origins) is not None:
+    if foreign_origin(request, settings.effective_cors_origins()) is not None:
         return JSONResponse(status_code=403, content={"detail": "Cross-origin request refused"})
     response = await call_next(request)
     if response.status_code < 400:

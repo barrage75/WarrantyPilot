@@ -8,8 +8,9 @@ from threading import Lock
 from typing import Any, cast
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.engine import Engine, ScalarResult
 from sqlalchemy.orm import Session, sessionmaker
@@ -50,7 +51,7 @@ from app.api.routers import (
     settings,
 )
 from app.api.routers.followup import run_followup_tick
-from app.api.security import origin_guard_and_anchor
+from app.api.security import origin_guard_and_anchor, security_headers_middleware
 from app.contracts.enums import ActionResultStatus, Channel, EventType
 from app.contracts.interfaces import ActionAdapter
 from app.contracts.models import Case, Settings
@@ -322,16 +323,18 @@ def create_app(
     application.state.scans = {}
     application.state.scan_tasks = set()
     application.middleware("http")(origin_guard_and_anchor)
+    application.middleware("http")(security_headers_middleware)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=configured_settings.cors_origins,
+        allow_origins=configured_settings.effective_cors_origins(),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
     application.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=configured_settings.trusted_hosts
+        TrustedHostMiddleware, allowed_hosts=configured_settings.effective_trusted_hosts()
     )
+    application.include_router(health.router, include_in_schema=False)
     for public_router in (health.router, auth.router):
         application.include_router(public_router, prefix="/api")
     for api_router in (
@@ -352,7 +355,27 @@ def create_app(
         application.include_router(
             api_router, prefix="/api", dependencies=[Depends(require_session)]
         )
+    _mount_frontend_dist(application, configured_settings.frontend_dist_dir)
     return application
+
+
+def _mount_frontend_dist(application: FastAPI, dist_dir: Path | None) -> None:
+    if dist_dir is None:
+        return
+    resolved_root = dist_dir.expanduser().resolve()
+    index_file = resolved_root / "index.html"
+    if not index_file.is_file():
+        return
+
+    @application.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str) -> Response:
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if full_path:
+            candidate = (resolved_root / full_path).resolve()
+            if candidate.is_relative_to(resolved_root) and candidate.is_file():
+                return FileResponse(candidate)
+        return FileResponse(index_file)
 
 
 app = create_app()

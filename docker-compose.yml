@@ -1,0 +1,65 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: warrantypilot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      WP_ENV: prod
+      WP_DEMO_MODE: "false"
+      WP_FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - warranty_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read()",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      WP_DOMAIN: ${WP_DOMAIN:?WP_DOMAIN doit etre defini dans .env (ex. warranty.votre-entreprise.fr)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backup:
+    image: warrantypilot:latest
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    entrypoint: ["/app/docker/backup-loop.sh"]
+    env_file:
+      - .env
+    environment:
+      WP_ENV: prod
+      WP_BACKUP_INTERVAL_SECONDS: ${WP_BACKUP_INTERVAL_SECONDS:-86400}
+      WP_BACKUP_RETENTION: ${WP_BACKUP_RETENTION:-14}
+    volumes:
+      - warranty_data:/data
+
+volumes:
+  warranty_data:
+  caddy_data:
+  caddy_config:

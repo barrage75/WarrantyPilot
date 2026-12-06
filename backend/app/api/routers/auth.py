@@ -70,7 +70,7 @@ def login(
         max_age=settings.session_ttl_hours * 3600,
         httponly=True,
         samesite="strict",
-        secure=settings.environment != "dev",
+        secure=settings.effective_cookie_secure(),
         path="/api",
     )
     return SessionInfo(
@@ -86,13 +86,20 @@ def logout(
     request: Request,
     response: Response,
     session: Session = Depends(get_session),
+    settings: AppSettings = Depends(get_app_settings),
 ) -> Response:
     token = session_token(request)
     if token:
         close_session(session, token)
         session.commit()
     response.status_code = 204
-    response.delete_cookie(SESSION_COOKIE, path="/api", httponly=True, samesite="strict")
+    response.delete_cookie(
+        SESSION_COOKIE,
+        path="/api",
+        httponly=True,
+        samesite="strict",
+        secure=settings.effective_cookie_secure(),
+    )
     return response
 
 
