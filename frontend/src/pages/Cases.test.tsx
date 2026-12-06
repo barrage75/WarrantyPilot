@@ -113,6 +113,19 @@ it.each(["fr", "en"])("shows dated Home evidence while keeping raw paths in nest
  expect(container.querySelectorAll("blockquote")).toHaveLength(1);
 });
 
+it.each([
+ ["fr", "Holo est désactivé : configurez HCOMPANY_API_KEY pour l’utiliser.", "Holo s’est arrêté sans envoyer la demande."],
+ ["en", "Holo is disabled. Set HCOMPANY_API_KEY to use it.", "Holo stopped without submitting the request."],
+])("shows actionable Holo status in %s", async (language, missing, manual) => {
+ await i18n.changeLanguage(language);
+ events = ["hcompany_key_missing", "agent_needs_operator"].map((code, index) => ({
+  seq: index + 1, case_id: caseId, type: "action_step", actor: "agent", at: "2026-01-01T12:00:00Z", payload: { text: "[hcompany] " + code },
+ }));
+ show("detail");
+ expect(await screen.findByText(missing)).toBeVisible();
+ expect(screen.getByText(text => text.startsWith(manual))).toBeVisible();
+});
+
 it("shows the queue and validates after the undo window with the session as actor", async () => {
  show("decisions"); await screen.findByText("Couverture fictive");
  expect(screen.getByText("Achat fictif")).toBeInTheDocument();

@@ -954,7 +954,11 @@ class Orchestrator:
                 case_id=str(case.id),
                 payload={"from": CaseStatus.SENDING.value, "to": failed.value},
             )
-            if latest_step is not None and int(latest_step.attempt) >= 2:
+            needs_operator = (
+                action.channel == Channel.BROWSER_PORTAL
+                and result.error == PortalErrorCode.AGENT_NEEDS_OPERATOR.value
+            )
+            if needs_operator or (latest_step is not None and int(latest_step.attempt) >= 2):
                 takeover = transition(failed, CaseStatus.MANUAL_TAKEOVER)
                 self._set_status(session, case, takeover)
                 append_event(
@@ -964,7 +968,7 @@ class Orchestrator:
                     payload={
                         "from": failed.value,
                         "to": takeover.value,
-                        "reason": "retry_limit_reached",
+                        "reason": result.error if needs_operator else "retry_limit_reached",
                     },
                 )
                 return case.model_copy(update={"status": takeover, "badge": result.badge})

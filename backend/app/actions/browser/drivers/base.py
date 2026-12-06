@@ -49,17 +49,25 @@ class StepReporter:
 
 
 @dataclass(frozen=True)
-class PortalJob:
+class BrowserSessionJob:
+    screenshot_dir: Path
+    allowlist: UrlAllowlist
+    settings: BrowserSettings
+    reporter: StepReporter
+
+    @property
+    def navigation_timeout_ms(self) -> float:
+        return self.settings.navigation_timeout_seconds * 1000
+
+
+@dataclass(frozen=True)
+class PortalJob(BrowserSessionJob):
     action_id: UUID
     claim: PortalClaim
     portal_url: str
     request_token: str
     email: str
     password: str
-    screenshot_dir: Path
-    allowlist: UrlAllowlist
-    settings: BrowserSettings
-    reporter: StepReporter
 
     @property
     def form_url(self) -> str:
@@ -67,10 +75,6 @@ class PortalJob:
         if self.claim.repro_fail_mode:
             url += f"&__fail={self.claim.repro_fail_mode}"
         return url
-
-    @property
-    def navigation_timeout_ms(self) -> float:
-        return self.settings.navigation_timeout_seconds * 1000
 
 
 @dataclass(frozen=True)

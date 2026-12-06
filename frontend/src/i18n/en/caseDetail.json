@@ -164,6 +164,8 @@
   "expandScreenshot": "Enlarge screenshot",
   "dellCase": "Dell case number: {{number}}",
   "browserStepJournalError": "Dell accepted the case, but a step could not be saved in the journal.",
+  "browserHoloKeyMissing": "Holo is disabled. Set HCOMPANY_API_KEY to use it.",
+  "browserHoloNeedsOperator": "Holo stopped without submitting the request. Review the screenshot and continue manually.",
   "result": "Result",
   "proofLabel": "Proof",
   "equipmentLabel": "Equipment",

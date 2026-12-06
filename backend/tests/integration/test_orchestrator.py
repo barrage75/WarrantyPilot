@@ -2,8 +2,15 @@ from datetime import date, timedelta
 
 from sqlalchemy import select, update
 
-from app.contracts.enums import CaseStatus, Channel, EventType, RealityBadge, VerdictValue
-from app.contracts.models import Verdict
+from app.contracts.enums import (
+    ActionResultStatus,
+    CaseStatus,
+    Channel,
+    EventType,
+    RealityBadge,
+    VerdictValue,
+)
+from app.contracts.models import Action, ActionResult, Verdict
 from app.core.journal import append_event, verify
 from app.core.orchestrator import Orchestrator
 from app.core.status import recover_interrupted_sends
@@ -325,6 +332,40 @@ async def test_browser_adapter_uses_verdict_channel_and_url(session_factory, app
         action["payload"]["portal_claim"]["availability_date"]
         == (date.today() + timedelta(days=1)).isoformat()
     )
+
+
+async def test_holo_handoff_needs_prior_validation_and_has_no_automatic_retry(
+    session_factory, app_settings
+) -> None:
+    class LostHolo(FakeBrowserAdapter):
+        async def execute(self, action: Action) -> ActionResult:
+            self.calls.append(action.idempotency_key)
+            return ActionResult(
+                action_id=action.id,
+                status=ActionResultStatus.FAILURE,
+                error="agent_needs_operator",
+                badge=action.badge,
+            )
+
+    case, person_id = create_case(session_factory)
+    verdict = Verdict(
+        value=VerdictValue.COVERED,
+        channel=Channel.BROWSER_PORTAL,
+        target_url="http://localhost:8100/claim",
+        explanation_fr="Couvert",
+        explanation_en="Covered",
+    )
+    adapter = LostHolo()
+    orchestrator = make_orchestrator(
+        session_factory, app_settings, adapter, FakeRulesEngine(verdict)
+    )
+
+    assert (await orchestrator.run(case.id)).status == CaseStatus.AWAITING_VALIDATION
+    assert adapter.calls == []
+    approve(session_factory, case.id, person_id)
+    assert (await orchestrator.run(case.id)).status == CaseStatus.MANUAL_TAKEOVER
+    assert (await orchestrator.run(case.id)).status == CaseStatus.MANUAL_TAKEOVER
+    assert len(adapter.calls) == 1
 
 
 async def test_case_channel_is_used_when_verdict_channel_is_missing(
