@@ -77,7 +77,6 @@ def demo_preflight(
 @router.post("/dev/fake-case", response_model=Case, status_code=201)
 async def create_fake_case(
     request_body: FakeCaseRequest,
-    request: Request,
     session: Session = Depends(get_session),
     settings: AppSettings = Depends(get_app_settings),
     orchestrator: Orchestrator = Depends(get_orchestrator),
@@ -117,8 +116,7 @@ async def create_fake_case(
         "created_at": now.isoformat(),
     }
     session.execute(insert(incidents).values(**incident))
-    services = request.app.state.services
-    adapter = services["action_adapters"].get(Channel.EMAIL_RESELLER)
+    adapter = orchestrator.action_adapters.get(Channel.EMAIL_RESELLER)
     session.execute(
         insert(cases).values(
             id=str(case_id),

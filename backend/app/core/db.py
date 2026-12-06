@@ -31,13 +31,22 @@ def make_engine(database_url: str) -> Engine:
         def enable_foreign_keys(dbapi_connection: Any, _record: Any) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            if engine.url.database not in (None, "", ":memory:"):
+                cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
 
         @event.listens_for(engine, "begin")
-        def begin_immediate(connection: Any) -> None:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        def begin_sqlite_transaction(connection: Any) -> None:
+            if connection.get_execution_options().get("sqlite_read_transaction"):
+                connection.exec_driver_sql("BEGIN")
+            else:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
 
     return engine
+
+
+def begin_read_transaction(session: Session) -> None:
+    session.connection(execution_options={"sqlite_read_transaction": True})
 
 
 def install_event_triggers(engine: Engine) -> None:

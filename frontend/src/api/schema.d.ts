@@ -106,6 +106,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/import/ocr/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ocr Status */
+        get: operations["ocr_status_api_import_ocr_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Template */
+        get: operations["download_template_api_import_templates__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Parse Tabular */
+        post: operations["parse_tabular_api_import_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Tabular */
+        post: operations["preview_tabular_api_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit Tabular */
+        post: operations["commit_tabular_api_import_commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/invoices/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Invoice Batch */
+        post: operations["start_invoice_batch_api_import_invoices_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/invoices/batch/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Invoice Batch */
+        get: operations["get_invoice_batch_api_import_invoices_batch__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/documents/{document_id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link Document To Equipment */
+        post: operations["link_document_to_equipment_api_import_documents__document_id__link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/facts/{fact_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Fact */
+        post: operations["confirm_fact_api_import_facts__fact_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/documents/{document_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Document Review */
+        get: operations["get_document_review_api_import_documents__document_id__review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/equipment/{equipment_id}/manufacturer-warranty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Manufacturer Warranty */
+        get: operations["get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get"];
+        put?: never;
+        /** Check Manufacturer Warranty */
+        post: operations["check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/manufacturers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalogue */
+        get: operations["catalogue_api_manufacturers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -684,6 +889,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Mailbox */
+        get: operations["read_mailbox_api_mailbox_get"];
+        /** Update Mailbox */
+        put: operations["update_mailbox_api_mailbox_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Mailbox */
+        post: operations["test_mailbox_api_mailbox_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mailbox/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll Now */
+        post: operations["poll_now_api_mailbox_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent/status": {
         parameters: {
             query?: never;
@@ -747,6 +1004,40 @@ export interface paths {
         /** Update Settings */
         put: operations["update_settings_api_settings_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Engine Status */
+        get: operations["engine_status_api_settings_ai_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/ai/{engine}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Engine */
+        post: operations["test_engine_api_settings_ai__engine__test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -867,6 +1158,92 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * Availability
+         * @enum {string}
+         */
+        Availability: "available" | "not_configured" | "unavailable" | "unsupported" | "serial_missing";
+        /** BatchItemResult */
+        BatchItemResult: {
+            /** Filename */
+            filename: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "processing" | "extracted" | "pending_extraction" | "quarantined" | "duplicate" | "error";
+            /** Document Id */
+            document_id?: string | null;
+            /**
+             * Duplicate
+             * @default false
+             */
+            duplicate: boolean;
+            /** Reason */
+            reason?: string | null;
+            /** Ocr Engine */
+            ocr_engine?: string | null;
+            /**
+             * Facts Count
+             * @default 0
+             */
+            facts_count: number;
+            /** Link Status */
+            link_status?: string | null;
+            /** Link Reason */
+            link_reason?: string | null;
+            /** Equipment Id */
+            equipment_id?: string | null;
+            /** Candidate Equipment Ids */
+            candidate_equipment_ids?: string[];
+            /** Low Confidence Facts */
+            low_confidence_facts?: components["schemas"]["FactReviewItem"][];
+            /** Error */
+            error?: string | null;
+        };
+        /** BatchStartResponse */
+        BatchStartResponse: {
+            /** Batch Id */
+            batch_id: string;
+            /** Total */
+            total: number;
+        };
+        /** BatchStatusResponse */
+        BatchStatusResponse: {
+            /** Batch Id */
+            batch_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "completed" | "failed";
+            /** Total */
+            total: number;
+            /** Done */
+            done: number;
+            /** Progress */
+            progress: number;
+            /** Items */
+            items: components["schemas"]["BatchItemResult"][];
+        };
+        /** Capability */
+        Capability: {
+            status: components["schemas"]["Availability"];
+            provider?: components["schemas"]["Provider"] | null;
+            /** Source */
+            source?: string | null;
+            /** Manual Url */
+            manual_url?: string | null;
+            /**
+             * Missing Variables
+             * @default []
+             */
+            missing_variables: string[];
+            /** Reason */
+            reason?: string | null;
+            /** Prerequisites */
+            prerequisites?: string | null;
+        };
         /** Case */
         Case: {
             /**
@@ -982,6 +1359,11 @@ export interface components {
             questions?: string[];
             /** Clarifying Questions */
             clarifying_questions?: string[];
+            /**
+             * Ai Fallback
+             * @default false
+             */
+            ai_fallback: boolean;
         };
         /** ChecklistStep */
         ChecklistStep: {
@@ -1009,6 +1391,48 @@ export interface components {
         ChecklistStepUpdate: {
             /** Person Id */
             person_id?: string | null;
+        };
+        /**
+         * Comparison
+         * @enum {string}
+         */
+        Comparison: "match" | "mismatch" | "local_missing" | "manufacturer_missing";
+        /** ConfirmFactRequest */
+        ConfirmFactRequest: {
+            /** Value */
+            value?: unknown | null;
+        };
+        /** ConfirmFactResponse */
+        ConfirmFactResponse: {
+            /** Fact Id */
+            fact_id: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: unknown;
+            /** Confidence */
+            confidence: number;
+            /** Source */
+            source: string;
+        };
+        /** ConnectionResult */
+        ConnectionResult: {
+            /** Ok */
+            ok: boolean;
+            /** Stage */
+            stage: string;
+            /** Detail */
+            detail: string;
+        };
+        /** Contact */
+        Contact: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Value */
+            value: string;
         };
         /**
          * Coverage
@@ -1092,11 +1516,58 @@ export interface components {
             /** Offset */
             offset: number;
         };
+        /** DocumentReviewResponse */
+        DocumentReviewResponse: {
+            /** Document Id */
+            document_id: string;
+            /** Equipment Id */
+            equipment_id?: string | null;
+            /** Link Status */
+            link_status: string;
+            /** Candidate Equipment Ids */
+            candidate_equipment_ids?: string[];
+            /**
+             * Ocr Engine
+             * @default none
+             */
+            ocr_engine: string;
+            /** Facts */
+            facts: components["schemas"]["FactReviewItem"][];
+        };
         /**
          * DocumentSource
          * @enum {string}
          */
-        DocumentSource: "upload" | "gmail" | "facturx";
+        DocumentSource: "upload" | "gmail" | "email" | "facturx";
+        /** Endpoint */
+        Endpoint: {
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /**
+             * Security
+             * @enum {string}
+             */
+            security: "starttls" | "ssl";
+            /** Username */
+            username: string;
+        };
+        /** EngineStatus */
+        EngineStatus: {
+            /**
+             * Id
+             * @enum {string}
+             */
+            id: "ocr" | "classification" | "chat" | "hcompany" | "ollama";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "configured" | "missing_key" | "production_only" | "demo_only" | "not_selected" | "local_rules" | "mistral_preferred";
+            /** Can Test */
+            can_test: boolean;
+        };
         /** Equipment */
         Equipment: {
             /**
@@ -1212,6 +1683,31 @@ export interface components {
             /** Daysleft */
             daysLeft: number;
         };
+        /** FactReviewItem */
+        FactReviewItem: {
+            /** Id */
+            id: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: unknown;
+            /** Confidence */
+            confidence: number;
+            /** Source */
+            source: string;
+            /** Page */
+            page?: number | null;
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt: string;
+            /**
+             * Needs Confirmation
+             * @default false
+             */
+            needs_confirmation: boolean;
+        };
         /** FakeCaseRequest */
         FakeCaseRequest: {
             /**
@@ -1233,6 +1729,65 @@ export interface components {
         HumanActionRequest: {
             /** Person Id */
             person_id?: string | null;
+        };
+        /** ImportPreviewResponse */
+        ImportPreviewResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "equipment" | "people";
+            /** Total Rows */
+            total_rows: number;
+            /** Valid Count */
+            valid_count: number;
+            /** Duplicate Count */
+            duplicate_count: number;
+            /** Error Count */
+            error_count: number;
+            /** Rows */
+            rows: components["schemas"]["PreviewRowResponse"][];
+        };
+        /** ImportReportResponse */
+        ImportReportResponse: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "equipment" | "people";
+            /** Total Rows */
+            total_rows: number;
+            /** Created */
+            created: number;
+            /** Duplicates */
+            duplicates: number;
+            /** Errors */
+            errors: number;
+            /** Created Ids */
+            created_ids: string[];
+            /** Rows */
+            rows: components["schemas"]["PreviewRowResponse"][];
+            /** Warranty Summary */
+            warranty_summary?: {
+                [key: string]: number;
+            };
+        };
+        /** LinkDocumentRequest */
+        LinkDocumentRequest: {
+            /** Equipment Id */
+            equipment_id: string;
+        };
+        /** LinkDocumentResponse */
+        LinkDocumentResponse: {
+            /** Document Id */
+            document_id: string;
+            /** Equipment Id */
+            equipment_id: string;
+            verdict: components["schemas"]["VerdictValue"];
+            /** Warranty End */
+            warranty_end?: string | null;
+            /** Days Left */
+            days_left?: number | null;
         };
         /** LoginPerson */
         LoginPerson: {
@@ -1259,6 +1814,49 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MailConfig */
+        MailConfig: {
+            smtp: components["schemas"]["Endpoint"];
+            imap: components["schemas"]["Endpoint"];
+            /**
+             * Sender
+             * @default
+             */
+            sender: string;
+            /**
+             * Folder
+             * @default INBOX
+             */
+            folder: string;
+            /**
+             * Interval Seconds
+             * @default 300
+             */
+            interval_seconds: number;
+        };
+        /** MailView */
+        MailView: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "local" | "gmail" | "smtp_imap" | "error";
+            /** Source */
+            source?: ("database" | "environment") | null;
+            config?: components["schemas"]["MailConfig"] | null;
+            /** Problem */
+            problem?: string | null;
+            /**
+             * Can Save
+             * @default false
+             */
+            can_save: boolean;
+            /**
+             * Demo Mode
+             * @default true
+             */
+            demo_mode: boolean;
+        };
         /** ManualProofRequest */
         ManualProofRequest: {
             /** Person Id */
@@ -1284,6 +1882,40 @@ export interface components {
             /** Person Id */
             person_id?: string | null;
         };
+        /** Manufacturer */
+        Manufacturer: {
+            /** Id */
+            id: string;
+            /** Brand */
+            brand: string;
+            /** Version */
+            version: string;
+            /**
+             * Consulted On
+             * Format: date
+             */
+            consulted_on: string;
+            /** Aliases */
+            aliases: string[];
+            /** Families */
+            families: string[];
+            /** Products */
+            products: components["schemas"]["Product"][];
+            /**
+             * Start Event
+             * @default purchase_date
+             * @enum {string}
+             */
+            start_event: "purchase_date" | "ship_date";
+            proof: components["schemas"]["Terms"] | null;
+            exclusions: components["schemas"]["Terms"] | null;
+            /** Extensions */
+            extensions: components["schemas"]["Contact"][];
+            portal: components["schemas"]["Contact"] | null;
+            form: components["schemas"]["Contact"] | null;
+            email: components["schemas"]["Contact"] | null;
+            phone: components["schemas"]["Contact"] | null;
+        };
         /** Notification */
         Notification: {
             /** Id */
@@ -1308,6 +1940,72 @@ export interface components {
             params: {
                 [key: string]: string | number | boolean | null;
             };
+        };
+        /** Observation */
+        Observation: {
+            status: components["schemas"]["ObservationStatus"];
+            /** Warranty End */
+            warranty_end?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /**
+         * ObservationStatus
+         * @enum {string}
+         */
+        ObservationStatus: "covered" | "expired" | "not_covered" | "unknown" | "not_found" | "ambiguous";
+        /** OcrStatusResponse */
+        OcrStatusResponse: {
+            /** Tesseract Installed */
+            tesseract_installed: boolean;
+            /** Tesseract Version */
+            tesseract_version: string | null;
+            /** Tesseract Languages */
+            tesseract_languages: string[];
+            /** Fra Available */
+            fra_available: boolean;
+            /** Eng Available */
+            eng_available: boolean;
+            /** Mistral Configured */
+            mistral_configured: boolean;
+            /** Ocrmypdf Installed */
+            ocrmypdf_installed: boolean;
+            /**
+             * Active Engine
+             * @enum {string}
+             */
+            active_engine: "mistral" | "tesseract" | "none";
+            /** Detail */
+            detail: string;
+            /** Fix Hint */
+            fix_hint?: string | null;
+        };
+        /** ParseTabularResponse */
+        ParseTabularResponse: {
+            /** Filename */
+            filename: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "equipment" | "people";
+            /** Headers */
+            headers: string[];
+            /** Sample Rows */
+            sample_rows: string[][];
+            /** Total Rows */
+            total_rows: number;
+            /** Suggested Mapping */
+            suggested_mapping: {
+                [key: string]: string;
+            };
+            /** Target Fields */
+            target_fields: string[];
+            /** Required Fields */
+            required_fields: string[];
         };
         /** Person */
         Person: {
@@ -1343,6 +2041,40 @@ export interface components {
          * @enum {string}
          */
         PolicyOutcome: "auto_send" | "needs_validation" | "blocked";
+        /** PreviewRowResponse */
+        PreviewRowResponse: {
+            /** Row Number */
+            row_number: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "valid" | "duplicate" | "error";
+            /** Errors */
+            errors: string[];
+            /** Warnings */
+            warnings: string[];
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /** Product */
+        Product: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Name */
+            name: string;
+            /** Months */
+            months: number | null;
+            /** Qualifier */
+            qualifier?: ("model_dependent" | "lifetime" | "on_label" | "minimum" | "confirm_france") | null;
+            /** Match */
+            match: string[];
+        };
         /** Provenance */
         Provenance: {
             /**
@@ -1362,6 +2094,11 @@ export interface components {
                 number
             ] | null;
         };
+        /**
+         * Provider
+         * @enum {string}
+         */
+        Provider: "dell" | "lenovo" | "hp" | "apple";
         /** PurchaseDecision */
         PurchaseDecision: {
             /**
@@ -1545,6 +2282,8 @@ export interface components {
             role: "admin" | "operator";
             /** Expires At */
             expires_at?: string | null;
+            /** Workspace */
+            workspace?: string | null;
         };
         /** Settings */
         "Settings-Input": {
@@ -1598,6 +2337,16 @@ export interface components {
             /** Browser Allowed Origins */
             browser_allowed_origins?: string[];
         };
+        /** Terms */
+        Terms: {
+            /**
+             * Source Url
+             * Format: uri
+             */
+            source_url: string;
+            /** Fields */
+            fields: string[];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1649,6 +2398,30 @@ export interface components {
          * @enum {string}
          */
         VerdictValue: "covered" | "likely_covered" | "to_verify" | "not_covered" | "out_of_manufacturer";
+        /** WarrantyView */
+        WarrantyView: {
+            capability: components["schemas"]["Capability"];
+            last_result: components["schemas"]["Observation"] | null;
+            comparison: components["schemas"]["Comparison"];
+            /** Local Warranty End */
+            local_warranty_end: string | null;
+            /** Days Delta */
+            days_delta: number | null;
+        };
+        /** TestResult */
+        app__api__routers__ai_settings__TestResult: {
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status?: number | null;
+            /** Message */
+            message: string;
+        };
+        /** TestResult */
+        app__api__routers__mailbox__TestResult: {
+            smtp: components["schemas"]["ConnectionResult"];
+            imap: components["schemas"]["ConnectionResult"];
+        };
     };
     responses: never;
     parameters: never;
@@ -1799,6 +2572,372 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ocr_status_api_import_ocr_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OcrStatusResponse"];
+                };
+            };
+        };
+    };
+    download_template_api_import_templates__kind__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "equipment" | "people";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    parse_tabular_api_import_parse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseTabularResponse"];
+                };
+            };
+        };
+    };
+    preview_tabular_api_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewResponse"];
+                };
+            };
+        };
+    };
+    commit_tabular_api_import_commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReportResponse"];
+                };
+            };
+        };
+    };
+    start_invoice_batch_api_import_invoices_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchStartResponse"];
+                };
+            };
+        };
+    };
+    get_invoice_batch_api_import_invoices_batch__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_document_to_equipment_api_import_documents__document_id__link_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkDocumentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_fact_api_import_facts__fact_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmFactRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmFactResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_document_review_api_import_documents__document_id__review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarrantyView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarrantyView"];
+                };
+            };
+            /** @description Manufacturer verification unavailable for this equipment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Rate limit; see the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Manufacturer request failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    catalogue_api_manufacturers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Manufacturer"][];
                 };
             };
         };
@@ -2765,6 +3904,88 @@ export interface operations {
             };
         };
     };
+    read_mailbox_api_mailbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    update_mailbox_api_mailbox_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailView"];
+                };
+            };
+        };
+    };
+    test_mailbox_api_mailbox_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routers__mailbox__TestResult"];
+                };
+            };
+        };
+    };
+    poll_now_api_mailbox_poll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     agent_status_api_agent_status_get: {
         parameters: {
             query?: never;
@@ -2871,6 +4092,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settings-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    engine_status_api_settings_ai_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineStatus"][];
+                };
+            };
+        };
+    };
+    test_engine_api_settings_ai__engine__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engine: "ocr" | "classification" | "chat" | "hcompany" | "ollama";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__routers__ai_settings__TestResult"];
                 };
             };
             /** @description Validation Error */

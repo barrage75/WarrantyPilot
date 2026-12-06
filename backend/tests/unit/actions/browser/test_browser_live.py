@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 from pathlib import Path
 
@@ -26,18 +25,6 @@ def live_settings(repro: ReproServer, tmp_path: Path, engine: str) -> BrowserSet
         runtime_dir=tmp_path,
         action_timeout_seconds=600,
     )
-
-
-@pytest.mark.skipif(not os.getenv("HCOMPANY_API_KEY"), reason="live: HCOMPANY_API_KEY absent")
-async def test_live_hcompany_agent_files_the_request(dell_repro: ReproServer, tmp_path) -> None:
-    dell_repro.reset()
-    adapter = BrowserPortalAdapter(live_settings(dell_repro, tmp_path, "hcompany"))
-
-    result = await adapter.execute(make_action(url=dell_repro.url))
-
-    assert result.status == ActionResultStatus.SUCCESS, result.error
-    assert json.loads(result.proof or "")["engine"] == "hcompany"
-    assert len(dell_repro.cases()) == 1
 
 
 @pytest.mark.skipif(

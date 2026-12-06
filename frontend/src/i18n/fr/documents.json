@@ -52,12 +52,12 @@
   "documentUnavailable": "Ce document est introuvable ou indisponible.",
   "title": "Documents",
   "uploadTitle": "Déposer une facture ou un document",
-  "drop": "Déposez un PDF ou XML ici, ou appuyez pour choisir un fichier",
-  "formats": "PDF ou XML uniquement · 10 Mo maximum · Les documents sont traités comme des données non fiables.",
+  "drop": "Déposez un PDF, XML ou photo (JPG/PNG) ici, ou appuyez pour choisir un fichier",
+  "formats": "PDF, XML, JPG ou PNG · 10 Mo maximum · Les documents sont traités comme des données non fiables.",
   "choose": "Choisir un fichier",
   "uploading": "Envoi et analyse du document en cours…",
   "polling": "Relève de la boîte de réception en cours…",
-  "invalidType": "Format refusé : choisissez un fichier .pdf ou .xml.",
+  "invalidType": "Format refusé : choisissez un fichier .pdf, .xml, .jpg ou .png.",
   "tooLarge": "Fichier trop volumineux : la limite est de 10 Mo.",
   "serverError": "Le serveur a refusé le document : {{detail}}",
   "resultTitle": "Résultat du dépôt",
@@ -81,6 +81,7 @@
   "summary": "Bilan de la relève",
   "pollStates": {
     "failure": "Signalements : {{count}}",
+    "triage": "Équipement à identifier avant validation : {{count}}",
     "invoice": "Factures : {{count}}",
     "duplicate": "Doublons : {{count}}",
     "quarantined": "En quarantaine : {{count}}",
@@ -108,5 +109,37 @@
   "pagination": "Pagination des documents",
   "previous": "Précédent",
   "next": "Suivant",
-  "page": "Page {{number}}"
+  "page": "Page {{number}}",
+  "batch": {
+    "title": "Dépôt de factures en masse (fichiers ou ZIP)",
+    "drop": "Glissez plusieurs factures (PDF, XML, JPG, PNG) ou une archive .zip",
+    "formats": "PDF, XML, JPG, PNG ou ZIP · 100 fichiers maximum par lot.",
+    "choose": "Choisir plusieurs fichiers ou un ZIP",
+    "progress": "Traitement : {{done}} / {{total}} ({{progress}} %)",
+    "ocrTitle": "Moteur OCR pour scans et photos",
+    "ocrActive": {
+      "mistral": "Mistral OCR actif",
+      "tesseract": "Tesseract local actif",
+      "none": "OCR non configuré"
+    },
+    "status": {
+      "queued": "En attente",
+      "processing": "Analyse…",
+      "extracted": "Extrait",
+      "pending_extraction": "Extraction en attente",
+      "quarantined": "En quarantaine",
+      "duplicate": "Doublon",
+      "error": "Erreur"
+    },
+    "linked": "Associée à l’équipement",
+    "unlinked": "Association manuelle requise",
+    "selectEquipment": "Choisir un équipement…",
+    "linkButton": "Associer",
+    "linkedVerdict": "Garantie recalculée : {{verdict}}",
+    "confirmTitle": "Informations à confirmer",
+    "confirmButton": "Confirmer",
+    "confirmed": "Confirmé",
+    "pageRef": "p. {{page}}",
+    "errorGeneric": "Impossible de lancer le lot d’import."
+  }
 }

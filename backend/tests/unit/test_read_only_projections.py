@@ -1,5 +1,4 @@
 from datetime import UTC, date, datetime
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -7,12 +6,13 @@ from fastapi import FastAPI, Request
 
 from app.api.routers import notifications, reports
 from app.api.routers.overview import EquipmentWarrantyOverview
+from app.core.settings import AppSettings
 
 
 @pytest.fixture
 def api_request():
     application = FastAPI()
-    application.state.app_settings = SimpleNamespace(demo_today=date(2026, 11, 20))
+    application.state.app_settings = AppSettings(demo_today=date(2026, 11, 20))
     application.state.session_factory = MagicMock()
     session = application.state.session_factory.return_value.__enter__.return_value
     session.execute.return_value.mappings.return_value.all.return_value = []

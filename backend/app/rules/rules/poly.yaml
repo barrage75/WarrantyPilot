@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: poly
+  brand: "Poly"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["HP Poly","Plantronics","Polycom"]
+  families: ["Voyager Focus","Poly Studio","Blackwire"]
+  products:
+    - {name: "Voyager Focus 2 (9T9J4AA#AC3)", months: null, source_url: "https://www.hp.com/be-fr/shop/products/accessories/micro-casque-poly-voyager-focus-2-usb-c-c-certifi-microsoft-teams-adaptateur-usb-c-a-9t9j4aa-ac3", match: [], qualifier: confirm_france}
+    - {name: "Voyager / Blackwire / Studio", months: null, source_url: "https://support.hp.com/emea_middle_east-en/document/ish_9022680-8091766-16", match: ["Voyager Focus 2*"], qualifier: model_dependent}
+  proof: {fields: ["purchase_date"], source_url: "https://support.hp.com/emea_middle_east-en/document/ish_9022680-8091766-16"}
+  exclusions: {fields: ["accidental_damage","liquid_damage","misuse","third_party_repair"], source_url: "https://support.hp.com/emea_middle_east-en/document/ish_9022680-8091766-16"}
+  extensions:
+    - {value: "HP Poly+", source_url: "https://www.hp.com/fr-fr/services/workforce-solutions/communication-collaboration/support.html"}
+  portal: {value: "https://support.hp.com/fr-fr/poly", source_url: "https://support.hp.com/fr-fr/poly"}
+  form: null
+  email: null
+  phone: null

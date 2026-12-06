@@ -167,6 +167,14 @@ def test_h2_foreign_origin_is_403(client) -> None:
     assert allowed.status_code == 200
 
 
+@pytest.mark.parametrize("header", ["Origin", "Referer"])
+def test_malformed_origin_headers_are_refused(client, header) -> None:
+    login(client, role="admin")
+    response = client.post("/api/agent/pause", headers={header: "http://[::1"})
+    assert response.status_code == 403
+    assert client.get("/api/agent/status").json() == {"paused": False}
+
+
 # H3 — purchase decision attributed to a free-form person.
 def test_h3_purchase_decision_actor_comes_from_session(client, session_factory) -> None:
     login(client, person_id=SAMY_ID)

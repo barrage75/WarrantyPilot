@@ -57,7 +57,16 @@ async def test_upload_extraction_waits_for_at_most_one_scan_document(
     class UploadExtractor:
         def extract(self, document, content):
             assert len(seen) == 1, "upload waited behind multiple scan documents"
-            return []
+            return [
+                Fact(
+                    document_id=document.id,
+                    field="invoice_number",
+                    value="upload",
+                    source="structured",
+                    confidence=1,
+                    provenance=Provenance(document_id=document.id, excerpt="upload"),
+                )
+            ]
 
     monkeypatch.setattr(PDF_EXECUTOR, "submit", submit)
     monkeypatch.setattr(load, "TextInvoiceExtractor", ScanExtractor)

@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 from sse_starlette.sse import EventSourceResponse
 
 from app.actions.browser.settings import BrowserSettings
-from app.api.dependencies import actor_for, get_orchestrator, get_session, require_session
+from app.api.dependencies import (
+    actor_for,
+    get_orchestrator,
+    get_read_session,
+    get_session,
+    require_session,
+)
 from app.contracts.enums import (
     ActionResultStatus,
     CaseStatus,
@@ -40,6 +46,7 @@ from app.contracts.models import (
 )
 from app.core.auth import Operator
 from app.core.checklist_rules import ChecklistRuleError, ensure_step_allowed
+from app.core.db import begin_read_transaction
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.status import InvalidTransition, transition
@@ -58,6 +65,7 @@ from app.core.tables import (
 
 router = APIRouter()
 _SCREENSHOT_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.png$")
+EventCursor = Annotated[int, Query(ge=0, le=2**63 - 1)]
 
 
 class ValidationRequest(BaseModel):
@@ -253,21 +261,21 @@ def get_equipment(
 
 
 @router.get("/cases", response_model=list[Case])
-def list_cases(session: Session = Depends(get_session)) -> list[Case]:
+def list_cases(session: Session = Depends(get_read_session)) -> list[Case]:
     rows = session.execute(select(cases).order_by(cases.c.created_at.desc())).mappings().all()
     return [_case_from_row(session, row) for row in rows]
 
 
 @router.get("/cases/{case_id}", response_model=Case)
-def get_case(case_id: UUID, session: Session = Depends(get_session)) -> Case:
+def get_case(case_id: UUID, session: Session = Depends(get_read_session)) -> Case:
     return _load_case(session, case_id)
 
 
 @router.get("/cases/{case_id}/events", response_model=list[Event])
 def get_case_events(
     case_id: UUID,
-    after: int = Query(default=0, ge=0),
-    session: Session = Depends(get_session),
+    after: EventCursor = 0,
+    session: Session = Depends(get_read_session),
 ) -> list[Event]:
     _load_case(session, case_id)
     rows = (
@@ -299,14 +307,21 @@ def get_case_events(
 async def stream_case_events(
     case_id: UUID,
     request: Request,
-    after: int = 0,
+    after: EventCursor = 0,
     session: Session = Depends(get_session),
 ) -> EventSourceResponse:
-    _load_case(session, case_id)
-    session.rollback()
+    def ensure_case_exists() -> None:
+        try:
+            begin_read_transaction(session)
+            _load_case(session, case_id)
+        finally:
+            session.rollback()
+
+    await asyncio.to_thread(ensure_case_exists)
 
     def load_events(cursor: int) -> Any:
         with request.app.state.session_factory() as current:
+            begin_read_transaction(current)
             return (
                 current.execute(
                     select(events)
@@ -347,7 +362,7 @@ async def stream_case_events(
 @router.get("/cases/{case_id}/actions", response_model=list[CaseActionHistory])
 def get_case_actions(
     case_id: UUID,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_read_session),
 ) -> list[CaseActionHistory]:
     _load_case(session, case_id)
     action_rows = (
@@ -410,7 +425,7 @@ def get_case_screenshot(
     case_id: UUID,
     name: str,
     action_id: UUID,
-    session: Session = Depends(get_session),
+    session: Session = Depends(get_read_session),
 ) -> FileResponse:
     _load_case(session, case_id)
     if _SCREENSHOT_NAME.fullmatch(name) is None:
@@ -468,8 +483,17 @@ async def validate_case(
     orchestrator: Orchestrator = Depends(get_orchestrator),
     operator: Operator = Depends(require_session),
 ) -> Case:
+    await asyncio.to_thread(_record_validation, case_id, request_body, session, operator)
+    return await orchestrator.run(case_id)
+
+
+def _record_validation(
+    case_id: UUID, request_body: ValidationRequest, session: Session, operator: Operator
+) -> None:
     actor = actor_for(operator, request_body.person_id)
     case = _load_case(session, case_id)
+    if case.equipment_id is None:
+        raise HTTPException(status_code=409, detail="Case requires an identified equipment")
     if case.status != CaseStatus.AWAITING_VALIDATION:
         raise HTTPException(status_code=409, detail="Case is not awaiting validation")
     append_event(
@@ -480,7 +504,6 @@ async def validate_case(
         payload={"approved": True},
     )
     session.commit()
-    return await orchestrator.run(case_id)
 
 
 @router.post("/cases/{case_id}/reject", response_model=Case)
@@ -702,7 +725,7 @@ def resolve_case(
 
 
 @router.get("/cases/{case_id}/checklist", response_model=DataChecklist)
-def get_checklist(case_id: UUID, session: Session = Depends(get_session)) -> DataChecklist:
+def get_checklist(case_id: UUID, session: Session = Depends(get_read_session)) -> DataChecklist:
     _load_case(session, case_id)
     row = (
         session.execute(select(data_checklists).where(data_checklists.c.case_id == str(case_id)))
@@ -726,6 +749,21 @@ async def complete_checklist_step(
     orchestrator: Orchestrator = Depends(get_orchestrator),
     operator: Operator = Depends(require_session),
 ) -> DataChecklist:
+    checklist, status = await asyncio.to_thread(
+        _record_checklist_step, case_id, step_name, request_body, session, operator
+    )
+    if checklist.complete() and status in {CaseStatus.PREPARED, CaseStatus.AWAITING_VALIDATION}:
+        await orchestrator.run(case_id)
+    return checklist
+
+
+def _record_checklist_step(
+    case_id: UUID,
+    step_name: ChecklistStepName,
+    request_body: ChecklistStepUpdate,
+    session: Session,
+    operator: Operator,
+) -> tuple[DataChecklist, CaseStatus]:
     actor = actor_for(operator, request_body.person_id)
     case = _load_case(session, case_id)
     row = (
@@ -775,9 +813,4 @@ async def complete_checklist_step(
             },
         )
     session.commit()
-    if checklist.complete() and case.status in {
-        CaseStatus.PREPARED,
-        CaseStatus.AWAITING_VALIDATION,
-    }:
-        await orchestrator.run(case_id)
-    return checklist
+    return checklist, case.status

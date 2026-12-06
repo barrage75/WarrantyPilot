@@ -1,0 +1,18 @@
+rules: []
+catalogue:
+  id: asus
+  brand: "ASUS"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["ASUSTeK"]
+  families: ["ExpertBook","ExpertCenter","ProArt"]
+  products:
+    - {name: "ExpertBook", months: null, source_url: "https://www.asus.com/support/images/upload/warranty/fr_Notebook.pdf", match: ["ExpertBook*"], qualifier: on_label}
+  proof: {fields: ["purchase_date","serial_number"], source_url: "https://www.asus.com/support/images/upload/warranty/fr_Notebook.pdf"}
+  exclusions: {fields: ["accidental_damage","misuse"], source_url: "https://www.asus.com/support/images/upload/warranty/fr_Notebook.pdf"}
+  extensions:
+    - {value: "ASUS Premium Care", source_url: "https://www.asus.com/fr/support/faq/1041573/"}
+  portal: {value: "https://rma.asus.com/fr/info/sn", source_url: "https://rma.asus.com/fr/info/sn"}
+  form: null
+  email: null
+  phone: {value: "01 70 94 94 00", source_url: "https://rma.asus.com/fr/info/sn"}

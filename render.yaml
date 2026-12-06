@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: warranty-pilot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: standard
+    healthCheckPath: /health
+    disk:
+      name: warranty-data
+      mountPath: /data
+      sizeGB: 10
+    envVars:
+      - key: WP_MODE
+        value: production
+      - key: WP_ENV
+        value: production
+      - key: WP_FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: WP_COOKIE_SECURE
+        value: "true"
+      - key: WP_JOURNAL_ANCHOR_KEY
+        generateValue: true
+      - key: WP_SECRET_KEY
+        generateValue: true
+      - key: WP_SETUP_KEY
+        generateValue: true
+      - key: WP_PUBLIC_URL
+        sync: false

@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: canon
+  brand: "Canon"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["PIXMA","i-SENSYS","imageFORMULA"]
+  products:
+    - {name: "PIXMA G650 / G550 (EWS)", months: 12, source_url: "https://www.canon.fr/offers/office-printers-scanners-offer/terms-and-conditions/", match: ["PIXMA G650","PIXMA G550"]}
+    - {name: "i-SENSYS / imageFORMULA", months: null, source_url: "https://www.canon.fr/support/consumer_products/warranty_ews_contact_details/", match: [], qualifier: model_dependent}
+  proof: {fields: ["purchase_date"], source_url: "https://www.canon.fr/support/consumer/warranty/ews/"}
+  exclusions: {fields: ["accidental_damage","misuse"], source_url: "https://www.canon.fr/support/consumer/warranty/ews/"}
+  extensions:
+    - {value: "Canon 3-Year Warranty Offer", source_url: "https://www.canon.fr/offers/office-printers-scanners-offer/terms-and-conditions/"}
+  portal: {value: "https://www.canon.fr/support/consumer/service-and-repair/", source_url: "https://www.canon.fr/support/consumer/service-and-repair/"}
+  form: {value: "https://www.canon.fr/support/consumer/contact-support/", source_url: "https://www.canon.fr/support/consumer/contact-support/"}
+  email: null
+  phone: {value: "01 70 48 05 00", source_url: "https://www.canon.fr/support/consumer_products/warranty_ews_contact_details/"}

@@ -12,7 +12,7 @@ from app.intake.transports import Inbox
 
 
 async def create_failure(
-    session: Session, reporter_id: UUID, text: str, inbox: Inbox
+    session: Session, reporter_id: UUID, text: str, inbox: Inbox, *, production: bool = False
 ) -> dict[str, object]:
     report = report_failure(
         session,
@@ -25,6 +25,13 @@ async def create_failure(
     case_id = report.case_id
     if report.equipment_id is not None:
         return {"case_id": case_id, "verdict": None, "questions": report.questions}
+    if production:
+        return {
+            "state": "triage",
+            "reason": "equipment_unidentified",
+            "case_id": case_id,
+            "questions": report.questions,
+        }
     verdict = Verdict(
         value=VerdictValue.TO_VERIFY,
         missing=report.questions or ["Évaluer les preuves de garantie avant toute action"],

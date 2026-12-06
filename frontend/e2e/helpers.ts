@@ -3,8 +3,8 @@ export const SAMY = "0366886f-898d-51be-87ad-2cb539f58c9a";
 export async function openUserMenu(page: Page) {
  await page.getByTestId("user-menu-trigger").click();
 }
-export async function loginUi(page: Page, person = SAMY) {
- await page.goto("/");
+export async function loginUi(page: Page, person = SAMY, path = "/") {
+ await page.goto(path);
  await expect(page.getByRole("heading", { name: "Connexion opérateur" })).toBeVisible({ timeout: 15000 });
  await page.getByLabel("Personne", { exact: true }).selectOption(person);
  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
@@ -13,10 +13,21 @@ export async function loginUi(page: Page, person = SAMY) {
  await page.keyboard.press("Escape");
 }
 export async function resetFromUi(page: Page) {
- if (await page.getByRole("heading", { name: "Connexion opérateur" }).isVisible().catch(() => false) || page.url() === "about:blank") await loginUi(page);
- await page.goto("/demo");
+ const needsLogin = page.url() === "about:blank" || await page.getByRole("heading", { name: "Connexion opérateur" }).isVisible();
+ const startup = ["/api/demo/preflight", "/api/notifications", "/api/agent/status", "/api/journal/verify"].map(path =>
+  page.waitForResponse(response => response.request().method() === "GET" && new URL(response.url()).pathname === path),
+ );
+ const [responses] = await Promise.all([Promise.all(startup), needsLogin ? loginUi(page, SAMY, "/demo") : page.goto("/demo")]);
+ for (const response of responses) {
+  expect(response.ok(), new URL(response.url()).pathname).toBeTruthy();
+  expect(await response.finished(), new URL(response.url()).pathname).toBeNull();
+ }
  await page.getByRole("button", { name: "Réinitialiser la démo", exact: true }).click();
- await page.getByRole("dialog").getByRole("button", { name: "Confirmer la remise à zéro" }).click();
+ const [reset] = await Promise.all([
+  page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/demo/reset"),
+  page.getByRole("dialog").getByRole("button", { name: "Confirmer la remise à zéro" }).click(),
+ ]);
+ expect(reset.ok()).toBeTruthy();
  await expect(page.getByText(/Démo réinitialisée. Le journal précédent a été archivé/)).toBeVisible();
 }
 export async function demoIdentities(request: APIRequestContext): Promise<{ person: string; jabra: string; dell: string }> {

@@ -119,6 +119,7 @@ class DocumentKind(StrEnum):
 class DocumentSource(StrEnum):
     UPLOAD = "upload"
     GMAIL = "gmail"
+    EMAIL = "email"
     FACTURX = "facturx"
 
 
@@ -270,6 +271,7 @@ _LABELS: dict[type[StrEnum], dict[str, tuple[str, str]]] = {
     DocumentSource: {
         "upload": ("Téléversement", "Upload"),
         "gmail": ("Gmail", "Gmail"),
+        "email": ("E-mail", "Email"),
         "facturx": ("Factur-X", "Factur-X"),
     },
     IncidentReportedVia: {

@@ -119,3 +119,16 @@ def test_sse_stream_does_not_block_another_database_request(
             assert stream.status_code == 200
             people = client.get("/api/people")
             assert people.status_code == 200
+
+
+def test_case_event_endpoints_validate_cursor(db_engine, session_factory, app_settings):
+    case, _ = create_case(session_factory)
+    application = create_app(app_settings=app_settings, app_engine=db_engine)
+
+    with TestClient(application) as client:
+        login(client)
+        path = f"/api/cases/{case.id}"
+        for cursor in (2**63, -1):
+            with client.stream("GET", path + "/stream", params={"after": cursor}) as response:
+                assert response.status_code == 422
+            assert client.get(path + "/events", params={"after": cursor}).status_code == 422

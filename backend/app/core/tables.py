@@ -4,6 +4,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Date,
+    Float,
     ForeignKey,
     Integer,
     MetaData,
@@ -39,6 +40,13 @@ people = Table(
     ),
 )
 
+mail_settings = Table(
+    "mail_settings",
+    Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("config", JSON, nullable=False),
+)
+
 auth_sessions = Table(
     "auth_sessions",
     Base.metadata,
@@ -48,6 +56,34 @@ auth_sessions = Table(
     Column("created_at", String(40), nullable=False),
     Column("expires_at", String(40), nullable=False),
     CheckConstraint("role IN ('admin', 'operator')", name="ck_auth_sessions_role"),
+)
+
+workspace = Table(
+    "workspace",
+    Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", String(160), nullable=False),
+    Column("email_domain", String(253), nullable=False),
+    Column("siren", String(9)),
+    Column("contact_email", String(254), nullable=False),
+    CheckConstraint("id = 1", name="ck_workspace_singleton"),
+)
+
+accounts = Table(
+    "accounts",
+    Base.metadata,
+    Column("person_id", String(36), ForeignKey("people.id"), primary_key=True),
+    Column("email", String(254), nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("active", Boolean, nullable=False),
+)
+
+login_attempts = Table(
+    "login_attempts",
+    Base.metadata,
+    Column("scope", String(80), primary_key=True),
+    Column("attempts", Integer, nullable=False),
+    Column("expires_at", Integer, nullable=False, index=True),
 )
 
 suppliers = Table(
@@ -79,6 +115,25 @@ equipment = Table(
     Column("invoice_number", Text),
     Column("delivery_date", Date),
     Column("ship_date", Date),
+)
+
+manufacturer_warranty_checks = Table(
+    "manufacturer_warranty_checks",
+    Base.metadata,
+    Column(
+        "equipment_id", String(36), ForeignKey("equipment.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column("last_attempt_at", Float, nullable=False),
+    Column("provider", String(16)),
+    Column("serial", Text),
+    Column("result", JSON),
+)
+
+manufacturer_warranty_limits = Table(
+    "manufacturer_warranty_limits",
+    Base.metadata,
+    Column("provider", String(16), primary_key=True),
+    Column("next_allowed_at", Float, nullable=False),
 )
 
 equipment_suppliers = Table(

@@ -13,6 +13,7 @@ from uuid import UUID
 
 from app.actions.browser.allowlist import UrlAllowlist
 from app.actions.browser.claim import PortalClaim
+from app.actions.browser.errors import StepJournalError
 from app.actions.browser.settings import BrowserSettings
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ StepCallback = Callable[[str, str | None], Awaitable[None] | None]
 
 
 class StepReporter:
-    """Forwards progress to ``on_step(text, screenshot_path)`` without ever failing the action."""
+    """Forward progress, treating journal errors as fatal and other observers as best effort."""
 
     def __init__(self, on_step: StepCallback | None, engine: str) -> None:
         self._on_step = on_step
@@ -41,22 +42,32 @@ class StepReporter:
             outcome = self._on_step(f"[{self.engine}] {text}", path)
             if inspect.isawaitable(outcome):
                 await outcome
+        except StepJournalError:
+            raise
         except Exception:
             logger.exception("browser_portal on_step callback failed")
 
 
 @dataclass(frozen=True)
-class PortalJob:
+class BrowserSessionJob:
+    screenshot_dir: Path
+    allowlist: UrlAllowlist
+    settings: BrowserSettings
+    reporter: StepReporter
+
+    @property
+    def navigation_timeout_ms(self) -> float:
+        return self.settings.navigation_timeout_seconds * 1000
+
+
+@dataclass(frozen=True)
+class PortalJob(BrowserSessionJob):
     action_id: UUID
     claim: PortalClaim
     portal_url: str
     request_token: str
     email: str
     password: str
-    screenshot_dir: Path
-    allowlist: UrlAllowlist
-    settings: BrowserSettings
-    reporter: StepReporter
 
     @property
     def form_url(self) -> str:
@@ -65,16 +76,13 @@ class PortalJob:
             url += f"&__fail={self.claim.repro_fail_mode}"
         return url
 
-    @property
-    def navigation_timeout_ms(self) -> float:
-        return self.settings.navigation_timeout_seconds * 1000
-
 
 @dataclass(frozen=True)
 class PortalSubmission:
     case_number: str
     url: str
     screenshot_path: Path
+    journal_error: str | None = None
 
 
 @runtime_checkable
