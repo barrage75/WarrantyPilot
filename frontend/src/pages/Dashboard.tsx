@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { startScan, useScan } from "@/api/resources";
+import { isScanMissing, startScan, useScan } from "@/api/resources";
 import { apiErrorKey } from "@/api/errors";
 import { CaseRealityPill as RealityPill } from "@/components/case/CaseRealityPill";
 import { Button } from "@/components/ui/button";
@@ -17,8 +17,8 @@ export default function Dashboard() {
  const savings = useSavings();
  const [downloading, setDownloading] = useState(false), [downloadError, setDownloadError] = useState(false);
  const [scanId, setScanId] = useState<string>(), [starting, setStarting] = useState(false), [startError, setStartError] = useState<unknown>();
- const scan = useScan(scanId), summary = scan.data;
- const running = starting || (!!scanId && (!summary || summary.status === "running"));
+ const scan = useScan(scanId), missing = isScanMissing(scan.error), summary = missing ? undefined : scan.data;
+ const running = starting || (!!scanId && !missing && (!summary || summary.status === "running"));
  const done = summary?.status === "completed" ? summary : undefined;
  const money = (value: number, maximumFractionDigits = 0) => new Intl.NumberFormat(i18n.language, { style: "currency", currency: "EUR", maximumFractionDigits }).format(value);
  async function run() { setStarting(true); setStartError(undefined); try { setScanId((await startScan()).scan_id); } catch (error) { setStartError(error ?? true); } finally { setStarting(false); } }

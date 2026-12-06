@@ -21,6 +21,11 @@ beforeEach(async () => {
     const answer = { id: "serial", role: "assistant", text: question, textKey: "serialQuestion" };
     return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: null, clarifying_questions: [question] });
    }
+   if (human.text === "It failed.") {
+    const question = "Quel équipement est concerné ?";
+    const answer = { id: "equipment", role: "assistant", text: question, textKey: "equipmentQuestion" };
+    return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: null, clarifying_questions: [question] });
+   }
    if (sends === 1) { const answer = { id: "a1", role: "assistant", text: "Plusieurs équipements correspondent." }; return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: null, clarifying_questions: ["Quel équipement est concerné parmi Jabra Engage 55, Dell Latitude 5440 ?"], questions: [] }); }
    const answer = { id: "a2", role: "assistant", text: "J'ai identifié Dell Latitude 5440 et créé le dossier de garantie.", textKey: "identifiedCreated", textParams: { equipment: "Dell Latitude 5440" } }; return Response.json({ message: answer, messages: [...conversation.messages, human, answer], case_id: caseId, identified_equipment: "Dell Latitude 5440", questions: [] });
   }
@@ -94,4 +99,13 @@ it("renders serial clarification in English in both the conversation and the cla
  expect(await screen.findByRole("listitem")).toHaveTextContent(question);
  expect(screen.getByRole("log")).toHaveTextContent(question);
  expect(screen.queryByText(/Quel est le numéro/)).not.toBeInTheDocument();
+});
+it("renders the equipment clarification in English in both the conversation and the clarification panel", async () => {
+ await i18n.changeLanguage("en"); renderWithApi(<Chat/>);
+ await screen.findByRole("note");
+ await userEvent.type(screen.getByLabelText("Describe the fault"), "It failed.");
+ await userEvent.click(screen.getByRole("button", { name: "Send" }));
+ const question = "Which equipment is affected?";
+ expect(await screen.findByRole("listitem")).toHaveTextContent(question);
+ expect(screen.getByRole("log")).toHaveTextContent(question);
 });

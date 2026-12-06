@@ -47,7 +47,7 @@ export default function Parc() {
   <header className="space-y-4">
    <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("heading", { count: totalOverview.data ? totalCount : "—" })}</h1>
    <div className="flex min-w-0 flex-wrap items-center gap-3">
-    <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-accent"><Search size={18} className="shrink-0 text-muted"/><input type="search" aria-label={t("search")} placeholder={t("search")} value={search} onChange={event => changeQuery("q", event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none focus-visible:outline-none"/></label>
+    <label className="flex min-w-0 grow basis-full items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-accent sm:basis-40"><Search size={18} className="shrink-0 text-muted"/><input type="search" aria-label={t("search")} placeholder={t("search")} value={search} onChange={event => changeQuery("q", event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none focus-visible:outline-none"/></label>
     {isAdmin && <Button variant="outline" className="shrink-0" onClick={() => setShowImport(open => !open)}>{t("import.open")}</Button>}
     <Button variant="outline" className="shrink-0" asChild><Link to="/documents">{t("addInvoice")}</Link></Button>
    </div>

@@ -28,8 +28,9 @@ export default function Chat() {
    setReply(response); setText("");
   } catch (reason) { setError(reason ?? true); } finally { setBusy(false); }
  }
- const questions = reply?.message?.textKey === "serialQuestion"
-  ? [t("serialQuestion")]
+ const questionKey = reply?.message?.textKey;
+ const questions = questionKey === "serialQuestion" || questionKey === "equipmentQuestion"
+  ? [t(questionKey)]
   : reply?.clarifying_questions?.length ? reply.clarifying_questions : reply?.questions ?? [];
  const equipment = reply?.identified_equipment ?? reply?.equipment;
  return <div className="mx-auto min-w-0 max-w-4xl space-y-6"><header><h1 className="text-4xl font-bold tracking-tight">{t("title")}</h1><p className="mt-2 text-muted">{t("subtitle")}</p></header><Tile className="min-w-0 space-y-5 p-5 hover:translate-y-0 hover:shadow-none sm:p-8">
