@@ -69,6 +69,97 @@ def test_parse_csv_semicolon_and_suggest_mapping_fr() -> None:
     assert mapping["site"] == "Site"
 
 
+def test_supplier_email_alias_and_template_column() -> None:
+    table = parse_tabular_file(
+        "parc.csv",
+        (
+            "Marque;Modèle;N° de série;Fournisseur;E-mail fournisseur\n"
+            "Dell;Latitude;SN-EMAIL-1;LDLC Pro;support@example.fr\n"
+        ).encode(),
+    )
+    mapping = suggest_mapping("equipment", table.headers)
+    assert mapping["supplier_email"] == "E-mail fournisseur"
+    assert "email_fournisseur" in EQUIPMENT_CSV_TEMPLATE.splitlines()[0]
+
+
+@pytest.mark.parametrize(
+    ("supplier_email", "expected_status"),
+    [("support@example.fr", "valid"), ("not-an-email", "error")],
+)
+def test_equipment_supplier_email_validation(
+    tmp_path: Path, supplier_email: str, expected_status: str
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'supplier-email.db'}")
+    create_schema(engine)
+    table = parse_tabular_file(
+        "fleet.csv",
+        (
+            "brand,model,serial,supplier,supplier_email\n"
+            f"Dell,Latitude,SN-{expected_status},Acme,{supplier_email}\n"
+        ).encode(),
+    )
+    mapping = {
+        "brand": "brand",
+        "model": "model",
+        "serial": "serial",
+        "supplier": "supplier",
+        "supplier_email": "supplier_email",
+    }
+    with make_session_factory(engine)() as session:
+        preview = preview_equipment_import(session, table, mapping)
+
+    row = preview.rows[0]
+    assert row.status == expected_status
+    if expected_status == "valid":
+        assert row.data["supplier_email"] == supplier_email
+    else:
+        assert any(supplier_email in error for error in row.errors)
+
+
+def test_import_creates_and_fills_supplier_email_without_overwriting(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'supplier-email-commit.db'}")
+    create_schema(engine)
+    with engine.begin() as conn:
+        for supplier_id, name, email in (
+            ("blank-supplier", "Blank Supplier", ""),
+            ("saved-supplier", "Saved Supplier", "keep@example.fr"),
+        ):
+            conn.execute(
+                suppliers.insert().values(
+                    id=supplier_id,
+                    name=name,
+                    address="",
+                    postal_code="00000",
+                    city="",
+                    country="France",
+                    siret="00000000000000",
+                    email=email,
+                )
+            )
+    table = parse_tabular_file(
+        "fleet.csv",
+        (
+            "brand,model,serial,supplier,supplier_email\n"
+            "Dell,Latitude,SN-EMAIL-NEW,New Supplier,new@example.fr\n"
+            "Dell,Latitude,SN-EMAIL-FILL,Blank Supplier,fill@example.fr\n"
+            "Dell,Latitude,SN-EMAIL-KEEP,Saved Supplier,overwrite@example.fr\n"
+        ).encode(),
+    )
+    mapping = suggest_mapping("equipment", table.headers)
+    with make_session_factory(engine)() as session:
+        report = commit_equipment_import(session, "fleet.csv", table, mapping)
+        session.commit()
+
+    assert report.created == 3
+    with engine.connect() as conn:
+        emails = {row.name: row.email for row in conn.execute(suppliers.select())}
+    assert emails["New Supplier"] == "new@example.fr"
+    assert emails["Blank Supplier"] == "fill@example.fr"
+    assert emails["Saved Supplier"] == "keep@example.fr"
+
+
 def test_parse_xlsx_equipment() -> None:
     raw = _make_xlsx(
         ["Brand", "Model", "Serial", "Purchase Date", "Price", "Currency"],
