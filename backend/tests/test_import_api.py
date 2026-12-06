@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 
@@ -57,6 +58,11 @@ def _png_invoice(lines: list[str]) -> bytes:
     return buf.getvalue()
 
 
+def _disable_ocr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    monkeypatch.setattr("app.ingestion.local_ocr.shutil.which", lambda _name: None)
+
+
 def test_ocr_status_and_preflight_endpoints(tmp_path: Path) -> None:
     with _client(tmp_path) as (client, _):
         resp = client.get("/api/import/ocr/status")
@@ -82,6 +88,48 @@ def test_template_downloads(tmp_path: Path) -> None:
         assert "nom;email;service;site" in r_ppl.text
 
         assert client.get("/api/import/templates/unknown").status_code == 422
+
+
+def test_png_upload_without_ocr_stays_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _disable_ocr(monkeypatch)
+    with _client(tmp_path) as (client, _):
+        response = client.post(
+            "/api/documents/upload",
+            files={"file": ("scan.png", _png_invoice(["FACTURE FAC-1"]), "image/png")},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["state"] == "pending_extraction"
+        assert response.json()["ocr_engine"] == "none"
+
+
+def test_batch_png_upload_without_ocr_stays_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _disable_ocr(monkeypatch)
+    with _client(tmp_path) as (client, _):
+        response = client.post(
+            "/api/import/invoices/batch",
+            files=[("files", ("scan.png", _png_invoice(["FACTURE FAC-2"]), "image/png"))],
+        )
+        assert response.status_code == 202, response.text
+        batch_id = response.json()["batch_id"]
+
+        status_body: dict[str, Any] = {}
+        for _ in range(40):
+            poll = client.get(f"/api/import/invoices/batch/{batch_id}")
+            assert poll.status_code == 200, poll.text
+            status_body = poll.json()
+            if status_body["status"] != "running":
+                break
+            time.sleep(0.05)
+
+        assert status_body["status"] == "completed"
+        item = status_body["items"][0]
+        assert item["status"] == "pending_extraction"
+        assert item["ocr_engine"] == "none"
+        assert item["error"] is None
 
 
 def test_parse_preview_commit_equipment_flow(tmp_path: Path) -> None:
