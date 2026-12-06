@@ -258,6 +258,15 @@ it("renders browser steps with screenshots and the structured Dell case number",
  expect(screen.getAllByRole("img", { name: "Browser step screenshot" }).length).toBeGreaterThan(0);
 });
 
+it.each(["fr", "en"])("shows the journal warning separately from the Dell confirmation in %s", async language => {
+ await i18n.changeLanguage(language);
+ events = [{ seq: 1, case_id: caseId, type: "action_step", actor: "system", at: "2026-01-01T12:00:00Z", payload: { error: "step_journal_failed", case_number: "DELL-REP-123456" } }];
+ show("detail");
+ const message = language === "fr" ? "Dell a accepté le dossier, mais une étape n’a pas pu être enregistrée dans le journal." : "Dell accepted the case, but a step could not be saved in the journal.";
+ expect(await screen.findByText(message)).toBeVisible();
+ expect(screen.getByText(/DELL-REP-123456/)).toBeVisible();
+});
+
 it.each(["fr", "en"])("formats generated evidence with document fact labels and values in %s", async language => {
  await i18n.changeLanguage(language);
  const fr = language === "fr";

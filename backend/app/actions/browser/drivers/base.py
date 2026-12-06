@@ -78,6 +78,7 @@ class PortalSubmission:
     case_number: str
     url: str
     screenshot_path: Path
+    journal_error: str | None = None
 
 
 @runtime_checkable

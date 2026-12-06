@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, insert, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.actions.browser.errors import PortalErrorCode
 from app.actions.browser.settings import BrowserSettings
 from app.contracts.enums import (
     ActionResultStatus,
@@ -879,6 +880,20 @@ class Orchestrator:
                     case_id=str(case.id),
                     payload=event_payload,
                 )
+                if (
+                    action.channel == Channel.BROWSER_PORTAL
+                    and result.error == PortalErrorCode.STEP_JOURNAL_FAILED.value
+                ):
+                    append_event(
+                        session,
+                        EventType.ACTION_STEP,
+                        case_id=str(case.id),
+                        payload={
+                            "action_id": str(action.id),
+                            "case_number": case_number,
+                            "error": result.error,
+                        },
+                    )
                 append_event(
                     session,
                     EventType.STATUS_CHANGED,

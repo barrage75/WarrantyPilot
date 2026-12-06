@@ -128,19 +128,11 @@ class BrowserPortalAdapter:
                 replay = PortalProof.model_validate_json(prior.proof).model_copy(
                     update={"replayed": True}
                 )
-                case_number_token = _CURRENT_BROWSER_CASE_NUMBER.set(replay.case_number)
-                try:
-                    await reporter.step(
-                        f"Dossier déjà créé ({replay.case_number}) : aucune nouvelle soumission",
-                        replay.screenshot_path,
-                    )
-                finally:
-                    _CURRENT_BROWSER_CASE_NUMBER.reset(case_number_token)
-                return ActionResult(
-                    action_id=action.id,
-                    status=ActionResultStatus.SUCCESS,
-                    proof=replay.to_json(),
-                    badge=self.badge,
+                return await self._confirmed_result(
+                    action,
+                    reporter,
+                    replay,
+                    f"Dossier déjà créé ({replay.case_number}) : aucune nouvelle soumission",
                 )
             job = PortalJob(
                 action_id=action.id,
@@ -176,20 +168,36 @@ class BrowserPortalAdapter:
                 request_token=token,
             )
             await asyncio.to_thread(self.store.complete, action.idempotency_key, proof.to_json())
-            case_number_token = _CURRENT_BROWSER_CASE_NUMBER.set(submission.case_number)
-            try:
-                await reporter.step(
-                    f"Dossier créé ({submission.case_number})",
-                    submission.screenshot_path,
-                )
-            finally:
-                _CURRENT_BROWSER_CASE_NUMBER.reset(case_number_token)
-            return ActionResult(
-                action_id=action.id,
-                status=ActionResultStatus.SUCCESS,
-                proof=proof.to_json(),
-                badge=self.badge,
+            return await self._confirmed_result(
+                action,
+                reporter,
+                proof,
+                f"Dossier créé ({submission.case_number})",
+                submission.journal_error,
             )
+
+    async def _confirmed_result(
+        self,
+        action: Action,
+        reporter: StepReporter,
+        proof: PortalProof,
+        text: str,
+        journal_error: str | None = None,
+    ) -> ActionResult:
+        case_number_token = _CURRENT_BROWSER_CASE_NUMBER.set(proof.case_number)
+        try:
+            await reporter.step(text, proof.screenshot_path)
+        except StepJournalError as exc:
+            journal_error = exc.code.value
+        finally:
+            _CURRENT_BROWSER_CASE_NUMBER.reset(case_number_token)
+        return ActionResult(
+            action_id=action.id,
+            status=ActionResultStatus.SUCCESS,
+            proof=proof.to_json(),
+            error=journal_error,
+            badge=self.badge,
+        )
 
     async def _run_engines(self, job: PortalJob) -> tuple[BrowserEngine, PortalSubmission]:
         engine = self.settings.browser_engine
