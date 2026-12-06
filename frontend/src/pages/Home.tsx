@@ -88,7 +88,7 @@ export default function Home() {
  return <div className="space-y-7">
   <header className="grid items-center gap-5 md:grid-cols-[minmax(0,1fr)_minmax(240px,420px)]">
    <div className="min-w-0"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("greeting", { name: user?.name.split(" ")[0] ?? "" })}</h1><p className="mt-2 max-w-xl text-muted">{t("heading")}</p>
-    <div className="mt-5 flex flex-wrap items-center gap-3"><Button asChild><Link to="/chat"><Wrench size={17}/>{t("reportFault")}<ChevronRight size={16}/></Link></Button><span className="rounded-full bg-idle-soft px-3 py-1.5 text-xs font-medium text-muted">{t("demoData")}</span></div>
+    <div className="mt-5 flex flex-wrap items-center gap-3"><Button asChild><Link to="/chat"><Wrench size={17}/>{t("reportFault")}<ChevronRight size={16}/></Link></Button>{!user?.workspace && <span className="rounded-full bg-idle-soft px-3 py-1.5 text-xs font-medium text-muted">{t("demoData")}</span>}</div>
    </div>
    <img src={heroImage} alt="" aria-hidden="true" className="hidden h-52 w-full object-contain md:block lg:h-56"/>
   </header>
@@ -104,7 +104,7 @@ export default function Home() {
   <div className="grid items-start gap-5 xl:grid-cols-2"><Decisions/>
    <Tile className="min-w-0"><div className="mb-4 flex items-center justify-between gap-3"><h2 className="text-xl font-semibold tracking-tight">{t("inProgress")}</h2><Link className="text-sm font-semibold text-accent underline underline-offset-4" to="/cases">{t("viewCases")}</Link></div>
     {casesQuery.isPending && <p role="status">{t("common:loading")}</p>}{casesQuery.isError && <p role="alert">{t("casesError")}</p>}
-    {!casesQuery.isPending && openCases.length === 0 && <EmptyState title={t("noneInProgress")}/>}
+    {casesQuery.isSuccess && openCases.length === 0 && <EmptyState title={t("noneInProgress")}/>}
     <ul className="divide-y divide-line">{openCases.map(item => {
      const device = equipmentMeta(item.equipment_id, equipment.data);
      return <li key={item.id}><Link to={`/cases/${item.id}`} className="flex min-w-0 items-center gap-3 py-3 first:pt-0">

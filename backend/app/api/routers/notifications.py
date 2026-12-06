@@ -34,7 +34,7 @@ class Notification(BaseModel):
 def notifications(request: Request) -> list[Notification]:
     result = []
     application = request.app
-    today = application.state.app_settings.demo_today
+    today = application.state.app_settings.today
     for item in overview(request, Coverage.EXPIRING_SOON):
         if item.days_left is not None and item.days_left <= 30:
             result.append(

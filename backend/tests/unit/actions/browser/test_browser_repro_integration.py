@@ -14,7 +14,11 @@ from uuid import uuid4
 import pytest
 
 from app.actions.browser import BrowserPortalAdapter, BrowserSettings, HCompanyDriver
-from app.actions.browser.settings import BrowserEngine
+from app.actions.browser.allowlist import UrlAllowlist
+from app.actions.browser.claim import parse_claim
+from app.actions.browser.drivers._session import VIEWPORT_HEIGHT, VIEWPORT_WIDTH, GuardedBrowser
+from app.actions.browser.drivers.base import BrowserSessionJob, StepReporter
+from app.actions.browser.prepare_asus import AsusPrepareAllowlist
 from app.actions.browser.store import request_token_for
 from app.contracts.enums import ActionResultStatus
 
@@ -213,21 +217,81 @@ async def test_redirect_outside_allowlist_stops_the_action(
     assert result.error == "url_not_allowed"
 
 
-async def test_ai_agent_without_proof_falls_back_to_scripted(repro, tmp_path, adapter_logs) -> None:
-    requests: list[dict[str, Any]] = []
+def completion(*calls: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "choices": [
+            {
+                "message": {
+                    "content": None,
+                    "reasoning": "Do not include this in history",
+                    "tool_calls": [
+                        {
+                            "id": f"call-{index}",
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                        for index, (name, arguments) in enumerate(calls)
+                    ],
+                }
+            }
+        ]
+    }
 
-    async def lazy_model(body: dict[str, Any]) -> dict[str, Any]:
-        requests.append(json.loads(json.dumps(body)))
-        call = {
-            "id": "call-1",
-            "type": "function",
-            "function": {"name": "answer", "arguments": json.dumps({"content": "Done: 123"})},
-        }
-        return {"choices": [{"message": {"content": None, "tool_calls": [call]}}]}
+
+@pytest.fixture
+def fake_models_api() -> Iterator[tuple[str, list[dict[str, Any]], list[tuple[int, dict]]]]:
+    requests: list[dict[str, Any]] = []
+    responses: list[tuple[int, dict]] = []
+
+    class FakeModelsAPI(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            if (
+                self.path != "/v1/chat/completions"
+                or self.headers.get("Authorization") != "Bearer fake-model-test"
+            ):
+                self.send_error(401)
+                return
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append(json.loads(body))
+            if not responses:
+                self.send_error(500)
+                return
+            status, payload = responses.pop(0)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    with HTTPServer(("127.0.0.1", 0), FakeModelsAPI) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1", requests, responses
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def holo_settings(base_url: str) -> dict[str, Any]:
+    return {
+        "browser_engine": "hcompany",
+        "hcompany_api_key": "fake-model-test",
+        "hcompany_base_url": base_url,
+    }
+
+
+@pytest.mark.parametrize("status", [200, 503])
+async def test_ai_api_failure_falls_back_to_scripted(
+    repro, tmp_path, adapter_logs, fake_models_api, status
+) -> None:
+    base_url, requests, responses = fake_models_api
+    responses.append((status, {"unexpected": True}))
 
     steps: Steps = []
-    adapter = adapter_for(repro, tmp_path, steps, browser_engine="hcompany")
-    adapter.drivers[BrowserEngine.HCOMPANY] = HCompanyDriver(transport=lazy_model)
+    adapter = adapter_for(repro, tmp_path, steps, **holo_settings(base_url))
 
     result = await adapter.execute(make_action(url=repro.url))
 
@@ -239,3 +303,184 @@ async def test_ai_agent_without_proof_falls_back_to_scripted(repro, tmp_path, ad
     assert body["messages"][-1]["content"][1]["type"] == "image_url"
     assert any("bascule sur le moteur scripté" in text for text, _ in steps)
     assert "falling back to scripted" in adapter_logs.text
+
+
+@pytest.mark.parametrize("model_lost", ["early_answer", "budget"])
+async def test_holo_stops_without_submission(repro, tmp_path, fake_models_api, model_lost) -> None:
+    base_url, requests, responses = fake_models_api
+    response = (
+        completion(("answer", {"content": "Done: 123"}))
+        if model_lost == "early_answer"
+        else completion(("scroll", {"direction": "down"}), ("scroll", {"direction": "down"}))
+    )
+    responses.append((200, response))
+    steps: Steps = []
+    adapter = adapter_for(repro, tmp_path, steps, agent_max_steps=1, **holo_settings(base_url))
+
+    result = await adapter.execute(make_action(url=repro.url))
+
+    assert result.status == ActionResultStatus.FAILURE
+    assert result.error == "agent_needs_operator"
+    assert result.proof is None
+    assert repro.cases() == []
+    assert len(requests) == 1
+    assert sum("Étape 1" in text for text, _ in steps) == (model_lost == "budget")
+    assert any("agent_needs_operator" in text and path for text, path in steps)
+
+
+async def screenshot_target(browser, selector: str) -> dict[str, int] | None:
+    box = await browser.page.locator(selector).bounding_box()
+    assert box is not None
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    if not (0 < y < VIEWPORT_HEIGHT):
+        return None
+    return {"x": round(1000 * x / VIEWPORT_WIDTH), "y": round(1000 * y / VIEWPORT_HEIGHT)}
+
+
+async def test_holo_fills_and_submits_repro_with_verified_proof(
+    repro, tmp_path, fake_models_api, monkeypatch
+) -> None:
+    base_url, requests, responses = fake_models_api
+    action = make_action(url=repro.url)
+    claim = parse_claim(action.payload)
+    fields = {
+        "problemCategory": claim.problem_category,
+        **{key: value for key, value in claim.form_values().items() if value},
+        "availabilitySlot": claim.availability_slot,
+    }
+    original_screenshot = GuardedBrowser.screenshot_bytes
+
+    async def observe(browser):
+        assert repro.cases() == [], "only the verified form can be submitted"
+        for field, value in fields.items():
+            selector = f"#{field}"
+            if await browser.page.locator(selector).input_value() == value:
+                continue
+            coords = await screenshot_target(browser, selector)
+            if coords is None:
+                call = ("scroll", {"direction": "down"})
+            elif field in {"problemCategory", "availabilitySlot"}:
+                call = ("select_option", {**coords, "element": field, "option": value})
+            else:
+                call = ("write", {**coords, "element": field, "text": value})
+            break
+        else:
+            call = ("answer", {"content": "The fields are ready."})
+        responses.append((200, completion(call)))
+        return await original_screenshot(browser)
+
+    monkeypatch.setattr(GuardedBrowser, "screenshot_bytes", observe)
+    steps: Steps = []
+    adapter = adapter_for(
+        repro, tmp_path, steps, fallback_to_scripted=False, **holo_settings(base_url)
+    )
+
+    result = await adapter.execute(action)
+
+    assert result.status == ActionResultStatus.SUCCESS, (result.error, steps)
+    proof = json.loads(result.proof or "")
+    assert proof["engine"] == "hcompany"
+    assert [case["number"] for case in repro.cases()] == [proof["case_number"]]
+    assert len(requests) >= len(fields)
+    for body in requests:
+        assert body["chat_template_kwargs"] == {"enable_thinking": True}
+        image_count = sum(
+            part["type"] == "image_url"
+            for message in body["messages"]
+            if isinstance(message["content"], list)
+            for part in message["content"]
+        )
+        assert 1 <= image_count <= 3
+        assert all("reasoning" not in message for message in body["messages"])
+        assert "demo-only" not in json.dumps(body)
+    captures = [Path(path) for text, path in steps if path and "Étape" in text]
+    assert len(captures) >= len(fields)
+    assert all(path.read_bytes().startswith(PNG_MAGIC) for path in captures)
+
+
+@pytest.fixture
+def fake_asus_site() -> Iterator[tuple[str, int, list[str]]]:
+    requests: list[str] = []
+
+    class FakeAsus(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"""
+              <form action="/submit" method="post">
+                <input id="serial_no" name="serial_no" style="width: 250px">
+                <button>Submit</button>
+              </form>
+              <script>
+                document.querySelector('#serial_no').addEventListener('input', () => {
+                  fetch('/submitted-via-input', {method: 'POST'});
+                });
+                setInterval(() => {
+                  if (document.querySelector('#serial_no').value) fetch('/autodraft');
+                }, 20);
+              </script>""")
+
+        def do_POST(self) -> None:  # noqa: N802
+            requests.append(self.path)
+            self.send_error(500)
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    with HTTPServer(("127.0.0.1", 0), FakeAsus) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/fr/info/sn", server.server_port, requests
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+async def test_asus_prepare_only_keeps_serial_out_of_network(
+    tmp_path, fake_models_api, fake_asus_site, monkeypatch
+) -> None:
+    base_url, model_requests, responses = fake_models_api
+    url, port, site_requests = fake_asus_site
+    allowlist = AsusPrepareAllowlist()
+    assert allowlist.allows("https://rma.asus.com/fr/info/sn")
+    assert not allowlist.allows("https://rma.asus.com.example.net/fr/info/sn")
+    assert not allowlist.allows(url)
+    seen: list[str] = []
+    original_step = GuardedBrowser.step
+
+    async def step(browser, text, label):
+        if label == "prepared":
+            seen.append(await browser.page.locator("#serial_no").input_value())
+            assert await browser.page.evaluate(
+                "async () => fetch('/submit', {method: 'POST'}).then(() => false, () => true)"
+            )
+            assert await browser.page.evaluate(
+                "async () => fetch('/autodraft').then(() => false, () => true)"
+            )
+        return await original_step(browser, text, label)
+
+    original_screenshot = GuardedBrowser.screenshot_bytes
+
+    async def observe(browser):
+        coords = await screenshot_target(browser, "#serial_no")
+        assert coords is not None
+        responses.append((200, completion(("write", {**coords, "text": "DEVICE_SERIAL"}))))
+        return await original_screenshot(browser)
+
+    monkeypatch.setattr(GuardedBrowser, "screenshot_bytes", observe)
+    monkeypatch.setattr(GuardedBrowser, "step", step)
+    job = BrowserSessionJob(
+        screenshot_dir=tmp_path,
+        allowlist=UrlAllowlist.for_test_port(port),
+        settings=BrowserSettings(**holo_settings(base_url)),
+        reporter=StepReporter(None, "hcompany"),
+    )
+    serial = "LOCAL-TEST-123"
+    await HCompanyDriver().prepare(job, url=url, host="127.0.0.1", serial=serial)
+    assert seen == [serial]
+    assert site_requests == ["/fr/info/sn"]
+    assert len(model_requests) == 1 and serial not in json.dumps(model_requests)

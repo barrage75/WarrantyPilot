@@ -14,8 +14,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from app.actions.browser.drivers.base import CONFIRMATION_MARKER, PortalJob, PortalSubmission
-from app.actions.browser.errors import PortalError, PortalErrorCode
+from app.actions.browser.drivers.base import (
+    CONFIRMATION_MARKER,
+    BrowserSessionJob,
+    PortalJob,
+    PortalSubmission,
+)
+from app.actions.browser.errors import PortalError, PortalErrorCode, StepJournalError
 
 # Defence in depth: Chromium cannot resolve any host except the loopback ones.
 HOST_RESOLVER_RULES = "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"
@@ -39,13 +44,15 @@ def is_timeout(exc: BaseException) -> bool:
     return type(exc).__name__ == "TimeoutError"
 
 
-class GuardedBrowser:
-    def __init__(self, job: PortalJob, context: Any) -> None:
+class GuardedBrowser[Job: BrowserSessionJob]:
+    def __init__(self, job: Job, context: Any, *, prepare_only: bool = False) -> None:
         self.job = job
         self.context = context
         self.page: Any = None
         self.violation: str | None = None
         self._shots = 0
+        self.prepare_only = prepare_only
+        self.offline = False
 
     # --- allowlist guard -------------------------------------------------
     def _flag(self, url: str) -> None:
@@ -59,6 +66,22 @@ class GuardedBrowser:
     async def on_route(self, route: Any) -> None:
         request = route.request
         url = str(request.url)
+        if self.prepare_only:
+            if (
+                self.offline
+                or request.method not in {"GET", "HEAD"}
+                or not self.job.allowlist.allows(url)
+            ):
+                await route.abort("blockedbyclient")
+            else:
+                response = await route.fetch(
+                    max_redirects=0, timeout=self.job.navigation_timeout_ms
+                )
+                if 300 <= response.status < 400:
+                    await route.abort("blockedbyclient")
+                else:
+                    await route.fulfill(response=response)
+            return
         if self.job.allowlist.allows_navigation(url) or url.startswith(("data:", "blob:")):
             await route.continue_()
             return
@@ -90,6 +113,10 @@ class GuardedBrowser:
     # --- navigation helpers ----------------------------------------------
     def current_url(self) -> str:
         return str(self.page.url)
+
+    async def go_offline(self) -> None:
+        self.offline = True
+        await self.context.set_offline(True)
 
     def fail_from(self, exc: BaseException, what: str) -> PortalError:
         """Map a Playwright exception; an allowlist violation always wins."""
@@ -142,20 +169,30 @@ class GuardedBrowser:
         number = str(await locator.first.get_attribute("data-case-number") or "").strip()
         if not CASE_NUMBER_RE.match(number) or not url.rstrip("/").endswith(number):
             raise PortalError(PortalErrorCode.CASE_NUMBER_MISSING, f"unexpected number {number!r}")
-        path = await self.step(f"Dossier Dell créé : {number}", "confirmation")
-        return PortalSubmission(case_number=number, url=url, screenshot_path=path)
+        path = await self.screenshot("confirmation")
+        journal_error = None
+        try:
+            await self.job.reporter.step(f"Dossier Dell créé : {number}", path)
+        except StepJournalError as exc:
+            journal_error = exc.code.value
+        return PortalSubmission(
+            case_number=number, url=url, screenshot_path=path, journal_error=journal_error
+        )
 
 
 @asynccontextmanager
-async def guarded_browser(
-    job: PortalJob, *, cdp_port: int | None = None
-) -> AsyncIterator[GuardedBrowser]:
+async def guarded_browser[Job: BrowserSessionJob](
+    job: Job, *, cdp_port: int | None = None, prepare_host: str | None = None
+) -> AsyncIterator[GuardedBrowser[Job]]:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
         raise PortalError(PortalErrorCode.BROWSER_UNAVAILABLE, "playwright missing") from exc
 
-    args = [HOST_RESOLVER_RULES]
+    resolver = HOST_RESOLVER_RULES
+    if prepare_host is not None:
+        resolver += f", EXCLUDE {prepare_host}"
+    args = [resolver]
     if cdp_port is not None:
         args.append(f"--remote-debugging-port={cdp_port}")
     with TemporaryDirectory(prefix="wp-browser-") as profile:
@@ -171,9 +208,12 @@ async def guarded_browser(
                 )
             except Exception as exc:
                 raise PortalError(PortalErrorCode.BROWSER_UNAVAILABLE, str(exc)) from exc
-            guard = GuardedBrowser(job, context)
+            guard = GuardedBrowser(job, context, prepare_only=prepare_host is not None)
             try:
-                await context.add_init_script(token_init_script(job.request_token))
+                if isinstance(job, PortalJob):
+                    await context.add_init_script(token_init_script(job.request_token))
+                if guard.prepare_only:
+                    await context.route_web_socket("**/*", lambda socket: socket.close())
                 await context.route("**/*", guard.on_route)
                 context.on("request", guard.on_request)
                 context.on("page", guard.watch_page)

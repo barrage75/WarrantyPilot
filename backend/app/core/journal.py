@@ -106,6 +106,7 @@ def append_event(
     payload: dict[str, Any] | None = None,
     at: datetime | None = None,
 ) -> Event:
+    session.connection()
     with _APPEND_LOCK:
         return _append_event_locked(
             session,
@@ -172,6 +173,7 @@ def anchor(
     session: Session,
     settings: AppSettings | None = None,
 ) -> dict[str, Any]:
+    session.connection()
     with _APPEND_LOCK:
         return _anchor_locked(session, settings or get_settings())
 
@@ -244,7 +246,7 @@ def verify(
         rows_by_seq = {int(row["seq"]): row for row in rows}
         known_hashes = {seq: str(row["hash"]) for seq, row in rows_by_seq.items()}
         known_hashes[0] = ZERO_HASH
-        valid_anchor_count = 0
+        anchored_sequences: set[int] = set()
         try:
             for line in anchor_file.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
@@ -264,19 +266,22 @@ def verify(
                 if (
                     known_hashes.get(seq) != event_hash
                     or not anchor_event_ok
+                    or seq in anchored_sequences
                     or not hmac.compare_digest(str(anchor_row["hmac"]), expected_hmac)
                 ):
                     anchors_ok = False
                     if first_bad_seq is None:
                         first_bad_seq = seq
                     break
-                valid_anchor_count += 1
+                anchored_sequences.add(seq)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, json.JSONDecodeError):
             anchors_ok = False
-        if anchors_ok and valid_anchor_count < len(anchor_events):
+        if anchors_ok and len(anchored_sequences) < len(anchor_events):
             anchors_ok = False
             if first_bad_seq is None:
-                missing = anchor_events[valid_anchor_count]
+                missing = next(
+                    row for row in anchor_events if int(row["seq"]) - 1 not in anchored_sequences
+                )
                 first_bad_seq = int(missing["payload"].get("seq", missing["seq"]))
 
     return {
@@ -333,19 +338,12 @@ def anchor_due(session: Session, settings: AppSettings) -> bool:
 
 
 def auto_anchor(session_factory: sessionmaker[Session], settings: AppSettings) -> bool:
-    # Writers take the database lock and _APPEND_LOCK in either order; never wait on
-    # _APPEND_LOCK while holding the database write lock, skip and retry later instead.
     with session_factory() as session:
         session.connection()
-        if not _APPEND_LOCK.acquire(timeout=0.2):
-            session.rollback()
-            return False
-        try:
+        with _APPEND_LOCK:
             if not anchor_due(session, settings):
                 session.rollback()
                 return False
             _anchor_locked(session, settings)
             session.commit()
             return True
-        finally:
-            _APPEND_LOCK.release()

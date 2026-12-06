@@ -27,5 +27,82 @@
   "local": "Local setting for this browser",
   "sse": "Real-time SSE stream",
   "sseHint": "Disabled by default until the backend fix is released. Otherwise events are polled every 2 seconds.",
-  "title": "Settings"
+  "title": "Settings",
+  "ai": {
+    "title": "Artificial intelligence",
+    "hint": "Credentials stay in the environment. Each test makes a real provider request with sample data only.",
+    "engines": {
+      "ocr": {"name": "Mistral OCR", "hint": "Reads invoices. If Mistral fails, the app tries local text extraction or Tesseract."},
+      "classification": {"name": "Mistral classification", "hint": "Classifies company emails not matched by the local rules. If Mistral fails, those rules still apply."},
+      "chat": {"name": "Mistral chat", "hint": "Rephrases replies without deciding claims. If Mistral fails, the original reply is kept."},
+      "hcompany": {"name": "H Company browser", "hint": "The test checks the model connection only; it does not open a portal or file a claim."},
+      "ollama": {"name": "Ollama (local AI)", "hint": "Without a Mistral key, classifies emails not matched by the rules and rephrases chat replies. If Ollama fails, local rules still apply."}
+    },
+    "states": {
+      "configured": "Configured · connection not verified",
+      "missing_key": "Disabled · API key missing",
+      "production_only": "Used only in production",
+      "demo_only": "Browser available only in the demo",
+      "not_selected": "Inactive · set WP_BROWSER_ENGINE=hcompany to use it in the demo",
+      "local_rules": "Ollama not configured · local rules active",
+      "mistral_preferred": "Ollama inactive · Mistral key configured"
+    },
+    "configureMistral": "Set MISTRAL_API_KEY in .env and restart the service.",
+    "configureHcompany": "Set WP_BROWSER_HCOMPANY_API_KEY in .env and restart the service.",
+    "configureOllama": "Set WP_OLLAMA_URL and WP_OLLAMA_MODEL in .env, then restart the service.",
+    "test": "Test",
+    "testEngine": "Test {{engine}}",
+    "testing": "Testing…",
+    "success": "Test passed:",
+    "failure": "Test failed:",
+    "loadError": "Could not load AI engine settings.",
+    "requestError": "Could not run the test."
+  },
+  "mailbox": {
+    "title": "Mailbox",
+    "hint": "Connect the company mailbox to send warranty claims and receive replies, fault reports and invoices.",
+    "modes": {
+      "local": "No company mailbox is connected. Local mail is only available in demo mode.",
+      "gmail": "Gmail API is configured. Its credentials are managed in the environment.",
+      "smtp_imap": "SMTP and IMAP configured.",
+      "error": "The mailbox configuration is not usable."
+    },
+    "environment": "These settings come from the environment.",
+    "demo": "Demo mode: sending to real recipients is disabled. Set WP_MODE=production to enable it.",
+    "smtp": "SMTP · Send mail",
+    "imap": "IMAP · Receive mail",
+    "host": "Host",
+    "port": "Port",
+    "security": "Security",
+    "starttls": "STARTTLS",
+    "ssl": "SSL/TLS",
+    "username": "Username",
+    "password": "Password",
+    "sender": "Sender address",
+    "senderDefault": "Use the workspace contact address by default",
+    "folder": "IMAP folder",
+    "interval": "Polling interval (seconds)",
+    "savedOnly": "Save before testing or polling. Leave a saved password blank to keep it. Use 0 to disable automatic polling.",
+    "save": "Save mailbox",
+    "test": "Test connection",
+    "poll": "Poll now",
+    "working": "Working…",
+    "saved": "Mailbox settings saved.",
+    "ok": "Connected",
+    "failed": "Failed",
+    "stage": { "connect": "Connection", "login": "Login", "folder": "Folder" },
+    "pollResult": "Poll complete: {{messages}} incoming items checked, {{replies}} new replies logged.",
+    "errors": {
+      "request_failed": "The mailbox operation failed. Check your connection and try again.",
+      "mailbox_not_configured": "Configure SMTP and IMAP first.",
+      "missing_secret_key": "Set WP_SECRET_KEY to a random secret of at least 32 characters and restart Warranty to save passwords here.",
+      "invalid_environment": "Check the WP_MAIL_CONFIG and WP_MAIL_MICROSOFT settings in the environment.",
+      "cannot_decrypt": "Restore the original WP_SECRET_KEY or save both passwords again.",
+      "missing_password": "Enter both mailbox passwords, or configure Microsoft OAuth in the environment.",
+      "invalid_password": "A password is too long.",
+      "password_required_for_changed_server": "Re-enter the password for any server whose connection details changed.",
+      "invalid_settings": "Check the server addresses, ports, sender address and polling interval.",
+      "poll_failed": "Polling failed. Test the connection and verify access to the IMAP folder."
+    }
+  }
 }

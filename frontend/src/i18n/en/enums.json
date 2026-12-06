@@ -80,6 +80,7 @@
   "DocumentSource": {
     "upload": "Upload",
     "gmail": "Gmail",
+    "email": "Email",
     "facturx": "Factur-X"
   },
   "IncidentReportedVia": {

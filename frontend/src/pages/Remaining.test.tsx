@@ -7,7 +7,7 @@ import Settings from "./Settings";
 import Demo from "./Demo";
 import Journal from "./Journal";
 import i18n from "@/i18n";
-import { TestSession } from "@/test/http";
+import { TestSession } from "@/test/TestSession";
 const person = "10000000-0000-4000-8000-000000000001";
 const original = { id: person, auto_send_threshold_eur: "25.00", agent_paused: true, email_allowlist: ["camille@example.test"], browser_allowed_origins: ["http://127.0.0.1:*"], feature_flags: { p1_chat: true, p2_voice: false, scan: false }, future_field: { preserved: true } };
 let settings: typeof original, requests: { path: string; method: string; body?: unknown }[], status: number;
@@ -28,6 +28,7 @@ beforeEach(async () => {
   }
   if (path === "/api/people") return Response.json([{ id: person, name: "Camille Martin", email: "camille@example.test", role: "IT" }]);
   if (path === "/api/agent/status") return Response.json({ paused: true });
+  if (path === "/api/settings/ai") return Response.json([]);
   if (path === "/api/journal/verify") return Response.json(verification);
   if (path === "/api/journal/anchor") return Response.json({ seq: 8, hash: "hash", hmac: "hmac", at: "2026-01-01T12:00:00Z" });
   if (path === "/api/demo/reset") return Response.json({ status: "reset" });

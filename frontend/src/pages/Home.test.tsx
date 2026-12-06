@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import i18n from "@/i18n";
-import { renderWithApi, stubHttp } from "@/test/http";
+import { renderWithApi, sessionUser, stubHttp } from "@/test/http";
 import Home, { Decisions } from "./Home";
 
 const equipment = { id: "device-1", brand: "Dell", model: "Latitude 7440", serial: "7XK4L93", category: "laptop" };
@@ -58,6 +58,18 @@ function stubHomeApi(
  });
 }
 
+it("shows the demo-data pill without a production workspace", async () => {
+ stubHomeApi();
+ renderWithApi(<Home/>, "/", sessionUser);
+ expect(await screen.findByText("Données fictives")).toBeInTheDocument();
+});
+
+it("hides the demo-data pill for a production workspace", () => {
+ stubHomeApi();
+ renderWithApi(<Home/>, "/", { ...sessionUser, workspace: "Atelier Qualité" });
+ expect(screen.queryByText("Données fictives")).not.toBeInTheDocument();
+});
+
 it("uses the right illustrations, compact mobile grid, and whole-euro KPI formatting", async () => {
  stubHomeApi();
  renderWithApi(<Home/>);
@@ -108,6 +120,16 @@ it("shows the effective channel on in-progress cases", async () => {
  renderWithApi(<Home/>);
  const caseCard = await screen.findByRole("link", { name: /Dell Latitude 7440.*E-mail revendeur/ });
  expect(caseCard).not.toHaveTextContent("Traitement manuel");
+});
+
+it("does not show an empty in-progress list when cases could not load", async () => {
+ stubHttp(call => {
+  if (call.path === "/api/cases") return new Response(null, { status: 503 });
+  return Response.json([]);
+ });
+ renderWithApi(<Home/>);
+ expect(await screen.findByText("Impossible de charger les dossiers en cours.")).toBeInTheDocument();
+ expect(screen.queryByText("Aucun dossier en cours")).not.toBeInTheDocument();
 });
 
 it("keeps the decision queue in one card with compact rows and collapsed disclosures", async () => {

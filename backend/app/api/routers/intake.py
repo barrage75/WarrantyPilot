@@ -1,5 +1,6 @@
 """Local intake endpoints; bounded multipart parsing uses Python's MIME parser."""
 
+import asyncio
 import os
 from collections.abc import Sequence
 from email import policy
@@ -12,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_orchestrator, get_session, require_session
+from app.api.dependencies import get_orchestrator, get_session, require_admin, require_session
 from app.contracts.enums import DocumentSource, EventType
 from app.core.auth import Operator
 from app.core.orchestrator import Orchestrator
@@ -142,22 +143,48 @@ def get_intake(request: Request) -> IntakeService:
     injected = request.app.state.services.get("intake")
     if injected is not None:
         return cast(IntakeService, injected)
-    # No shared AppSettings edit: these runtime paths belong to this lot.
+    production = request.app.state.app_settings.is_production
+    runtime = "runtime/production" if production else "runtime"
     return IntakeService(
-        MaildirInbox(Path(os.getenv("WP_INTAKE_MAILDIR", "runtime/inbox"))),
-        DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", "runtime/intake/documents"))),
+        MaildirInbox(
+            Path(os.getenv("WP_INTAKE_MAILDIR", f"{runtime}/inbox")), production=production
+        ),
+        intake_documents(production=production),
+        company_only=production,
     )
+
+
+def intake_documents(*, production: bool = False) -> DocumentIntake:
+    root = "runtime/production" if production else "runtime"
+    return DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", f"{root}/intake/documents")))
 
 
 @router.post("/intake/poll")
 async def poll(
+    request: Request,
     intake: IntakeService = Depends(get_intake),
     session: Session = Depends(get_session),
-    _operator: Operator = Depends(require_session),
+    operator: Operator = Depends(require_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> dict[str, object]:
     try:
-        return await intake.poll(session, orchestrator=orchestrator)
+        runtime = getattr(request.app.state, "mail_runtime", None)
+        if runtime is not None and "intake" not in request.app.state.services:
+            _, view = await asyncio.to_thread(runtime.resolve)
+            if view.mode == "smtp_imap":
+                from app.api.routers.mailbox import poll_mailbox
+
+                require_admin(operator)
+                return await poll_mailbox(request.app, runtime)
+            if view.mode == "error":
+                raise HTTPException(status_code=409, detail=view.problem)
+            if view.mode == "gmail" and runtime.gmail is not None:
+                intake = IntakeService(
+                    runtime.gmail,
+                    intake.documents,
+                )
+        messages = await asyncio.to_thread(lambda: list(intake.inbox.fetch_replies()))
+        return await intake.poll(session, orchestrator=orchestrator, messages=messages)
     except Exception:
         session.rollback()
         raise

@@ -27,7 +27,9 @@ from app.core.auth import Operator
 from app.core.checklists import ensure_data_checklist
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
+from app.core.settings import AppSettings
 from app.core.tables import cases, equipment, incidents, purchase_requests, rights
+from app.core.workspace import company_identity
 
 router = APIRouter(prefix="/purchase-requests", tags=["purchase guard"])
 
@@ -74,19 +76,26 @@ class HumanActionRequest(BaseModel):
     person_id: UUID | None = None
 
 
-def _row(session: Session, purchase_id: UUID) -> RowMapping:
+def _row(session: Session, purchase_id: UUID, today: date) -> RowMapping:
+    has_active_right = (
+        select(rights.c.id)
+        .where(
+            rights.c.equipment_id == equipment.c.id,
+            rights.c.start_date <= today,
+            rights.c.end_date >= today,
+        )
+        .exists()
+    )
     row = (
         session.execute(
             select(
                 purchase_requests,
                 equipment.c.brand,
                 equipment.c.model,
-                rights.c.end_date,
+                has_active_right.label("has_active_right"),
             )
             .join(equipment, equipment.c.id == purchase_requests.c.equipment_id)
-            .outerjoin(rights, rights.c.equipment_id == equipment.c.id)
             .where(purchase_requests.c.id == str(purchase_id))
-            .order_by(rights.c.end_date.desc())
         )
         .mappings()
         .first()
@@ -96,8 +105,8 @@ def _row(session: Session, purchase_id: UUID) -> RowMapping:
     return row
 
 
-def _serialize(row: RowMapping, today: date) -> PurchaseRecommendation:
-    covered = row["end_date"] is not None and row["end_date"] >= today
+def _serialize(row: RowMapping, company: str) -> PurchaseRecommendation:
+    covered = row["has_active_right"]
     verdict = VerdictValue.COVERED if covered else VerdictValue.TO_VERIFY
     explanation_fr = (
         "L'équipement existant possède un droit de garantie encore actif."
@@ -111,7 +120,7 @@ def _serialize(row: RowMapping, today: date) -> PurchaseRecommendation:
     )
     return PurchaseRecommendation(
         id=row["id"],
-        company="Appelia",
+        company=company,
         equipment=f"{row['brand']} {row['model']}",
         amount_eur=float(row["amount"]),
         state=row["state"],
@@ -125,7 +134,7 @@ def _serialize(row: RowMapping, today: date) -> PurchaseRecommendation:
     )
 
 
-def _ensure_linked_case(session: Session, row: RowMapping) -> UUID:
+def _ensure_linked_case(session: Session, row: RowMapping, badge: RealityBadge) -> UUID:
     if row["case_id"]:
         return UUID(row["case_id"])
     existing_case_id = session.execute(
@@ -181,7 +190,7 @@ def _ensure_linked_case(session: Session, row: RowMapping) -> UUID:
             channel=Channel.MANUAL.value,
             verdict_id=None,
             policy_id=None,
-            badge=RealityBadge.SIMULATED.value,
+            badge=badge.value,
             created_at=created_at.isoformat(),
             updated_at=created_at.isoformat(),
         )
@@ -210,9 +219,12 @@ def list_recommendations(
     request: Request,
     session: Session = Depends(get_session),
 ) -> list[PurchaseRecommendation]:
-    today = request.app.state.app_settings.demo_today
+    settings: AppSettings = request.app.state.app_settings
+    company = company_identity(session, settings).name
     ids: Sequence[str] = session.execute(select(purchase_requests.c.id)).scalars().all()
-    return [_serialize(_row(session, UUID(purchase_id)), today) for purchase_id in ids]
+    return [
+        _serialize(_row(session, UUID(purchase_id), settings.today), company) for purchase_id in ids
+    ]
 
 
 @router.post("/{purchase_id}/decision", response_model=PurchaseRecommendation)
@@ -225,7 +237,8 @@ async def decide(
     operator: Operator = Depends(require_session),
 ) -> PurchaseRecommendation:
     actor = operator.actor
-    row = _row(session, purchase_id)
+    settings: AppSettings = request.app.state.app_settings
+    row = _row(session, purchase_id, settings.today)
     if row["state"] not in {
         PurchaseGuardState.RECOMMENDATION.value,
         PurchaseGuardState.AWAITING_DECISION.value,
@@ -248,7 +261,8 @@ async def decide(
             payload={"purchase_request_id": str(purchase_id), "reason": body.reason},
         )
     else:
-        case_id = _ensure_linked_case(session, row)
+        badge = RealityBadge.REAL if settings.is_production else RealityBadge.SIMULATED
+        case_id = _ensure_linked_case(session, row, badge)
         session.execute(
             update(purchase_requests)
             .where(purchase_requests.c.id == str(purchase_id))
@@ -266,7 +280,6 @@ async def decide(
         )
         session.commit()
         await orchestrator.run(case_id)
-        row = _row(session, purchase_id)
     append_event(
         session,
         EventType.PURCHASE_GUARD_DECISION,
@@ -274,7 +287,9 @@ async def decide(
         payload={"purchase_request_id": str(purchase_id), "choice": body.choice, "at": now},
     )
     session.commit()
-    return _serialize(_row(session, purchase_id), request.app.state.app_settings.demo_today)
+    return _serialize(
+        _row(session, purchase_id, settings.today), company_identity(session, settings).name
+    )
 
 
 @router.post(
@@ -289,7 +304,8 @@ def confirm_cancellation(
     operator: Operator = Depends(require_session),
 ) -> PurchaseRecommendation:
     actor = actor_for(operator, body.person_id)
-    row = _row(session, purchase_id)
+    settings: AppSettings = request.app.state.app_settings
+    row = _row(session, purchase_id, settings.today)
     if row["state"] != PurchaseGuardState.PURCHASE_SUSPENDED.value:
         raise HTTPException(status_code=409, detail="Purchase is not suspended")
     now = utc_now()
@@ -325,7 +341,9 @@ def confirm_cancellation(
             payload={"purchase_request_id": str(purchase_id), "amount_eur": float(row["amount"])},
         )
     session.commit()
-    return _serialize(_row(session, purchase_id), request.app.state.app_settings.demo_today)
+    return _serialize(
+        _row(session, purchase_id, settings.today), company_identity(session, settings).name
+    )
 
 
 @router.post("/{purchase_id}/resolve-case", response_model=PurchaseRecommendation)
@@ -335,12 +353,14 @@ async def resolve_case(
     session: Session = Depends(get_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> PurchaseRecommendation:
-    row = _row(session, purchase_id)
+    settings: AppSettings = request.app.state.app_settings
+    row = _row(session, purchase_id, settings.today)
     if not row["case_id"]:
         raise HTTPException(status_code=409, detail="No warranty case is linked")
     session.commit()
     case = await orchestrator.run(UUID(row["case_id"]))
-    if case.status == CaseStatus.RESOLVED:
+    row = _row(session, purchase_id, settings.today)
+    if case.status == CaseStatus.RESOLVED and row["resolved_at"] is None:
         now = utc_now().isoformat()
         state = PurchaseGuardState.SAVING_REALIZED.value if row["cancelled_at"] else row["state"]
         session.execute(
@@ -359,4 +379,6 @@ async def resolve_case(
                 },
             )
         session.commit()
-    return _serialize(_row(session, purchase_id), request.app.state.app_settings.demo_today)
+    return _serialize(
+        _row(session, purchase_id, settings.today), company_identity(session, settings).name
+    )

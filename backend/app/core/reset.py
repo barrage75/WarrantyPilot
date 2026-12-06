@@ -35,6 +35,7 @@ from app.core.tables import (
     purchase_requests,
     rights,
     suppliers,
+    workspace,
 )
 from app.followup.reminders import ReminderOutbox
 
@@ -85,6 +86,8 @@ def archive_journal(engine: Engine, settings: AppSettings) -> dict[str, Any]:
 
 
 def reset_demo(engine: Engine, settings: AppSettings, *, actor: str = "system") -> None:
+    if settings.is_production or _has_workspace(engine):
+        raise ValueError("Demo reset is unavailable on a production workspace")
     if engine.dialect.name != "sqlite":
         raise ValueError("demo reset is restricted to the local SQLite database")
     archive = archive_journal(engine, settings)
@@ -335,8 +338,17 @@ def reset_demo(engine: Engine, settings: AppSettings, *, actor: str = "system") 
         )
 
 
+def _has_workspace(engine: Engine) -> bool:
+    if not inspect(engine).has_table(workspace.name):
+        return False
+    with engine.connect() as connection:
+        return connection.execute(select(workspace.c.id)).first() is not None
+
+
 def seed_operators(engine: Engine) -> int:
     """Create the schema and the Appelia people only, so operators can sign in."""
+    if _has_workspace(engine):
+        raise ValueError("Demo operators cannot be inserted in a production workspace")
     alembic_config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
     alembic_config.set_main_option("sqlalchemy.url", str(engine.url).replace("%", "%%"))
     with engine.connect() as connection:

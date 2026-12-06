@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [integration, main]
+    branches: [integration, main, "devin/**"]
   push:
     branches: [integration, main]
 
@@ -81,3 +81,56 @@ jobs:
       - run: uv sync --project repro/dell --locked
       - run: uv run --project backend playwright install --with-deps chromium
       - run: make p0
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build production Docker image
+        run: docker build -t warrantypilot:ci .
+      - name: Smoke test container (migrations on empty DB, /health, homepage, OCR, Chromium, backup)
+        run: |
+          set -eu
+          VOLUME_NAME="wp-smoke-data-${GITHUB_RUN_ID:-local}"
+          docker volume create "$VOLUME_NAME" >/dev/null
+          ANCHOR_KEY="$(openssl rand -hex 32)"
+          SECRET_KEY="$(openssl rand -hex 32)"
+          SETUP_KEY="$(openssl rand -hex 32)"
+          trap 'docker logs wp-smoke || true; docker rm -f wp-smoke >/dev/null 2>&1 || true; docker volume rm -f "$VOLUME_NAME" >/dev/null 2>&1 || true' EXIT
+          if docker run --rm --entrypoint python -e WP_MODE=production -e WP_ENV=production warrantypilot:ci -c "from app.core.settings import get_settings, assert_secure_configuration; assert_secure_configuration(get_settings())" 2>/dev/null; then
+            echo "Production accepted default dev keys!" >&2
+            exit 1
+          fi
+          docker run -d --name wp-smoke \
+            -p 18000:8000 \
+            -v "${VOLUME_NAME}:/data" \
+            -e WP_MODE=production \
+            -e WP_ENV=production \
+            -e WP_JOURNAL_ANCHOR_KEY="${ANCHOR_KEY}" \
+            -e WP_SECRET_KEY="${SECRET_KEY}" \
+            -e WP_SETUP_KEY="${SETUP_KEY}" \
+            -e WP_PUBLIC_URL=http://127.0.0.1:18000 \
+            -e WP_COOKIE_SECURE=true \
+            warrantypilot:ci
+          READY=0
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:18000/health | grep -q '"ok"'; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          test "$READY" -eq 1
+          curl --fail --silent http://127.0.0.1:18000/api/health | grep -q '"ok"'
+          curl --fail --silent http://127.0.0.1:18000/api/auth/workspace | grep -q '"setup_required":true'
+          curl --fail --silent -D /tmp/headers.txt http://127.0.0.1:18000/ | grep -iq '<!doctype html>'
+          grep -iq '^x-content-type-options: nosniff' /tmp/headers.txt
+          grep -iq '^x-frame-options: DENY' /tmp/headers.txt
+          docker exec wp-smoke sh -c 'test "$(id -u)" -ne 0'
+          docker exec wp-smoke sh -c 'cd /app/backend && alembic -c alembic.ini current | grep -q "(head)"'
+          docker exec wp-smoke sh -c 'tesseract --list-langs | grep -q "^fra$" && tesseract --list-langs | grep -q "^eng$"'
+          docker exec wp-smoke python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(); b.close(); p.stop()"
+          docker exec wp-smoke python -m app.core.backup create --output-dir /data/backups
+          ARCHIVE="$(docker exec wp-smoke python -m app.core.backup list --output-dir /data/backups | head -n 1)"
+          docker exec wp-smoke python -m app.core.backup verify "$ARCHIVE"
+          docker exec wp-smoke python -m app.core.backup restore "$ARCHIVE"

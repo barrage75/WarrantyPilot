@@ -77,7 +77,7 @@ class BrowserUseDriver:
             return await browser.read_confirmation()
 
     @staticmethod
-    def _focus_confirmation(browser: GuardedBrowser) -> None:
+    def _focus_confirmation(browser: GuardedBrowser[PortalJob]) -> None:
         for page in browser.context.pages:
             if CONFIRMATION_MARKER in str(page.url):
                 browser.page = page

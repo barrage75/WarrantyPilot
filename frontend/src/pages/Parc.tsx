@@ -8,20 +8,24 @@ import { EmptyState } from "@/components/bento/EmptyState";
 import { Button } from "@/components/ui/button";
 import { FleetDistribution } from "@/components/parc/FleetDistribution";
 import { EquipmentSheet } from "@/components/parc/EquipmentSheet";
+import { FleetImportWizard } from "@/components/parc/FleetImportWizard";
 import { countByVerdict, useOverview, type Coverage, type FleetEquipment, type Verdict } from "@/components/parc/data";
 import { VerdictBadge } from "@/components/Badges";
 import { Pill } from "@/components/bento/Pill";
+import { useOperator } from "@/operator-state";
 
 const coverages = ["active", "expiring_soon", "expired", "leased", "unknown"] as const;
 const verdicts = ["covered", "likely_covered", "to_verify", "not_covered", "out_of_manufacturer"] as const;
 const pageSize = 24;
 export default function Parc() {
  const { t, i18n } = useTranslation(["parc", "enums"]);
+ const { isAdmin } = useOperator();
  const [params, setParams] = useSearchParams();
  const paramsRef = useRef(params);
  paramsRef.current = params;
  const search = params.get("q") ?? "";
  const [page, setPage] = useState(0), [selected, setSelected] = useState<FleetEquipment | null>(null);
+ const [showImport, setShowImport] = useState(false);
  const trigger = useRef<HTMLButtonElement | null>(null);
  const coverage = coverages.includes(params.get("coverage") as Coverage) ? params.get("coverage") as Coverage : undefined;
  const verdict = verdicts.includes(params.get("verdict") as Verdict) ? params.get("verdict") as Verdict : undefined;
@@ -43,10 +47,12 @@ export default function Parc() {
   <header className="space-y-4">
    <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t("heading", { count: totalOverview.data ? totalCount : "—" })}</h1>
    <div className="flex min-w-0 flex-wrap items-center gap-3">
-    <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-accent"><Search size={18} className="shrink-0 text-muted"/><input type="search" aria-label={t("search")} placeholder={t("search")} value={search} onChange={event => changeQuery("q", event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none focus-visible:outline-none"/></label>
+    <label className="flex min-w-0 grow basis-full items-center gap-2 rounded-xl border border-line bg-surface px-3 focus-within:ring-2 focus-within:ring-accent sm:basis-40"><Search size={18} className="shrink-0 text-muted"/><input type="search" aria-label={t("search")} placeholder={t("search")} value={search} onChange={event => changeQuery("q", event.target.value)} className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none focus-visible:outline-none"/></label>
+    {isAdmin && <Button variant="outline" className="shrink-0" onClick={() => setShowImport(open => !open)}>{t("import.open")}</Button>}
     <Button variant="outline" className="shrink-0" asChild><Link to="/documents">{t("addInvoice")}</Link></Button>
    </div>
   </header>
+  {isAdmin && showImport && <FleetImportWizard onClose={() => setShowImport(false)}/>}
   <div className="space-y-3">
    <div role="group" aria-label={t("filterVerdict")} className="flex min-w-0 flex-wrap items-center gap-1.5">
     {([undefined, ...verdicts] as const).map(value => {

@@ -30,7 +30,7 @@ p0:
 	uv sync --project repro/dell --locked
 	uv run --project backend playwright install chromium
 	@set -eu; \
-	(cd repro/dell && DELL_REPRO_PORT=8100 DELL_REPRO_RUNTIME="$$(mktemp -d)" uv run --locked python -m dell_repro) & \
+	(cd repro/dell && DELL_REPRO_PORT=8100 DELL_REPRO_TODAY="$${WP_DEMO_TODAY:-2026-11-20}" DELL_REPRO_RUNTIME="$$(mktemp -d)" uv run --locked python -m dell_repro) & \
 	dell_pid=$$!; \
 	trap 'kill "$$dell_pid" 2>/dev/null || true; wait "$$dell_pid" 2>/dev/null || true' EXIT; \
 	attempt=0; \

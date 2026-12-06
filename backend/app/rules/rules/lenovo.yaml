@@ -1,0 +1,20 @@
+rules: []
+catalogue:
+  id: lenovo
+  brand: "Lenovo"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["ThinkPad","ThinkCentre","ThinkStation"]
+  products:
+    - {name: "ThinkPad T14 Gen 5 (21ML00FQFR)", months: 36, source_url: "https://psref.lenovo.com/Detail/ThinkPad_T14_Gen_5_Intel?M=21ML00FQFR", match: ["21ML00FQFR"]}
+    - {name: "ThinkPad / ThinkCentre / ThinkStation", months: null, source_url: "https://pcsupport.lenovo.com/fr/fr/warranty-lookup", match: [], qualifier: model_dependent}
+  proof: {fields: ["purchase_date"], source_url: "https://download.lenovo.com/pccbbs/thinkservers/lenovo_safety_support_warranty.pdf"}
+  exclusions: {fields: ["accidental_damage","misuse","third_party_repair"], source_url: "https://download.lenovo.com/pccbbs/thinkservers/lenovo_safety_support_warranty.pdf"}
+  extensions:
+    - {value: "Premier Support / Depot / Onsite", source_url: "https://www.lenovo.com/fr/fr/services/pc-services/lifecycle-support/warranty-protection/"}
+    - {value: "Accidental Damage Protection", source_url: "https://www.lenovo.com/fr/fr/services/support-services/adp/"}
+  portal: {value: "https://pcsupport.lenovo.com/fr/fr/warranty-lookup", source_url: "https://pcsupport.lenovo.com/fr/fr/warranty-lookup"}
+  form: {value: "https://support.lenovo.com/fr/fr/solutions/ht508733-lenovo-premier-support-how-to-contact-and-get-support", source_url: "https://support.lenovo.com/fr/fr/solutions/ht508733-lenovo-premier-support-how-to-contact-and-get-support"}
+  email: null
+  phone: null

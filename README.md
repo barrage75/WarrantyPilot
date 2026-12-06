@@ -156,6 +156,11 @@ Les suivants prennent quelques secondes. Le navigateur s'ouvre seul sur
 
 </details>
 
+## Utiliser Warranty avec votre entreprise
+
+La démo reste disponible sans configuration. Pour une installation réelle,
+utilisez [le mode production et son assistant de premier lancement](docs/PRODUCTION_WORKSPACE.md).
+
 ## 🧪 Réel, reproduit ou simulé ?
 
 La démo affiche un badge sur chaque élément, pour ne jamais présenter un faux succès.
@@ -205,6 +210,9 @@ docs/             architecture, API, sécurité, démo, design
 </details>
 
 ## 👩‍💻 Développement
+
+Pour une installation réelle (Docker, HTTPS ou installation locale), suivez le
+[guide de déploiement](docs/DEPLOY.md). Les commandes ci-dessous démarrent la démo Appelia.
 
 ```sh
 cp .env.example .env
