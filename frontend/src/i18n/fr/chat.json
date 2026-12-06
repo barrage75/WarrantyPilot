@@ -9,6 +9,7 @@
   "aiFallback": "Ollama n’a pas pu reformuler cette réponse. La réponse d’origine est affichée.",
   "identifiedCreated": "J'ai identifié {{equipment}} et créé le dossier de garantie.",
   "equipmentQuestion": "Quel équipement est concerné ?",
+  "equipmentChoiceQuestion": "Quel équipement est concerné parmi {{equipment}} ?",
   "serialQuestion": "Quel est le numéro de série de l’équipement concerné ?",
   "equipment": "Équipement identifié : {{equipment}}",
   "clarification": "Question de clarification",

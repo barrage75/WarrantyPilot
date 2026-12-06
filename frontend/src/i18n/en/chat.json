@@ -9,6 +9,7 @@
   "aiFallback": "Ollama could not rephrase this reply. The original reply is shown.",
   "identifiedCreated": "I identified {{equipment}} and created the warranty case.",
   "equipmentQuestion": "Which equipment is affected?",
+  "equipmentChoiceQuestion": "Which equipment is affected: {{equipment}}?",
   "serialQuestion": "What is the serial number of the affected equipment?",
   "equipment": "Equipment identified: {{equipment}}",
   "clarification": "Clarifying question",

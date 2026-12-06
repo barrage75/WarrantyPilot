@@ -29,7 +29,9 @@ export default function Chat() {
   } catch (reason) { setError(reason ?? true); } finally { setBusy(false); }
  }
  const questionKey = reply?.message?.textKey;
- const questions = questionKey === "serialQuestion" || questionKey === "equipmentQuestion"
+ const questions = questionKey === "equipmentChoiceQuestion"
+  ? [t(questionKey, reply?.message?.textParams ?? {})]
+  : questionKey === "serialQuestion" || questionKey === "equipmentQuestion"
   ? [t(questionKey)]
   : reply?.clarifying_questions?.length ? reply.clarifying_questions : reply?.questions ?? [];
  const equipment = reply?.identified_equipment ?? reply?.equipment;

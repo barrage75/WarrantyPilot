@@ -123,7 +123,10 @@ def test_chat_asks_when_reporter_has_multiple_matching_assets(
     assert result.status_code == 200
     assert result.json()["case_id"] is None
     assert result.json()["clarifying_questions"]
-    assert result.json()["message"]["textKey"] is None
+    assert result.json()["message"]["textKey"] == "equipmentChoiceQuestion"
+    assert result.json()["message"]["textParams"] == {
+        "equipment": "Jabra Evolve2 40, Jabra Evolve2 65"
+    }
 
 
 @pytest.mark.parametrize(

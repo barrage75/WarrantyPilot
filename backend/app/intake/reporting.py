@@ -35,6 +35,7 @@ class FailureReport:
     equipment_id: str | None
     equipment_label: str | None
     questions: list[str]
+    candidate_labels: tuple[str, ...] = ()
     serial_clarification: SerialClarification | None = None
 
 
@@ -139,6 +140,7 @@ def report_failure(
     else:
         candidates, named_model = _find_candidates(list(rows), reporter_id, text)
     questions: list[str] = []
+    candidate_labels: tuple[str, ...] = ()
     serial_clarification = None
     identified = None
     incident_id: UUID | None = None
@@ -152,8 +154,8 @@ def report_failure(
         elif not candidates:
             questions = ["Quel équipement est concerné ?"]
         else:
-            labels = ", ".join(f"{row['brand']} {row['model']}" for row in candidates)
-            questions = [f"Quel équipement est concerné parmi {labels} ?"]
+            candidate_labels = tuple(f"{row['brand']} {row['model']}" for row in candidates)
+            questions = [f"Quel équipement est concerné parmi {', '.join(candidate_labels)} ?"]
     if len(candidates) == 1 or create_unidentified:
         identified = candidates[0] if len(candidates) == 1 else None
         incident_id = uuid4()
@@ -215,5 +217,6 @@ def report_failure(
         equipment_id=str(identified["id"]) if identified is not None else None,
         equipment_label=equipment_label,
         questions=questions,
+        candidate_labels=candidate_labels,
         serial_clarification=serial_clarification,
     )

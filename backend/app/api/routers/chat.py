@@ -205,7 +205,10 @@ async def send_message(
         reply_text_params = {"equipment": equipment_label or ""}
     else:
         reply_text = questions[0]
-        if reply_text == "Quel équipement est concerné ?":
+        if result.candidate_labels:
+            reply_text_key = "equipmentChoiceQuestion"
+            reply_text_params = {"equipment": ", ".join(result.candidate_labels)}
+        elif reply_text == "Quel équipement est concerné ?":
             reply_text_key = "equipmentQuestion"
         elif reply_text == SERIAL_QUESTION:
             reply_text_key = "serialQuestion"
@@ -214,7 +217,7 @@ async def send_message(
     if engine == "mistral" and not production and assistant is None:
         engine = "rules"
     ai_fallback = False
-    if reply_text_key != "serialQuestion" and engine != "rules":
+    if reply_text_key not in {"serialQuestion", "equipmentChoiceQuestion"} and engine != "rules":
         try:
             if engine == "ollama":
                 reply_text = await asyncio.to_thread(rephrase_with_ollama, reply_text)
