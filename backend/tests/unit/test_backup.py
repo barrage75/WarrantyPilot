@@ -2,6 +2,7 @@ import io
 import json
 import sqlite3
 import tarfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -122,6 +123,47 @@ def test_backup_rotation_keeps_newest_archives(tmp_path: Path) -> None:
     remaining = list_backups(backup_dir)
     assert len(remaining) == 2
     assert len(third.removed_old_archives) == 1
+
+
+def test_backup_rotation_and_listing_order_same_second_archives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FrozenClock:
+        @staticmethod
+        def now(tz: object) -> datetime:
+            return datetime(2026, 1, 1, tzinfo=UTC)
+
+    monkeypatch.setattr("app.core.backup.datetime", FrozenClock)
+    settings = _make_file_settings(tmp_path)
+    _seed_sample_data(settings, tmp_path / "browser")
+    backup_dir = tmp_path / "backups"
+    archives = [create_backup(settings, backup_dir).archive_path for _ in range(11)]
+    latest = create_backup(settings, backup_dir, retention=2)
+
+    assert list_backups(backup_dir) == [latest.archive_path, archives[-1]]
+    after_rotation = create_backup(settings, backup_dir, retention=2)
+
+    assert list_backups(backup_dir) == [after_rotation.archive_path, latest.archive_path]
+
+
+def test_restore_clears_files_not_present_in_snapshot(tmp_path: Path) -> None:
+    src = _make_file_settings(tmp_path / "src")
+    (tmp_path / "src").mkdir()
+    engine = make_engine(src.database_url)
+    try:
+        create_schema(engine)
+    finally:
+        engine.dispose()
+    created = create_backup(src, tmp_path / "backups")
+    dest = _make_file_settings(tmp_path / "dst")
+    browser = tmp_path / "dst/browser"
+    _seed_sample_data(dest, browser)
+
+    restore_backup(created.archive_path, dest, browser_runtime_dir=browser)
+
+    assert not list(dest.journal_archive_dir.glob("*"))
+    assert not dest.email_sent_ledger_path.exists()
+    assert not dest.followup_outbox_path.exists()
 
 
 def test_restore_rejects_wrong_anchor_key_without_overwriting_db(tmp_path: Path) -> None:

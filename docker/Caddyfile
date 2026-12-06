@@ -10,6 +10,9 @@
 
 	reverse_proxy app:8000 {
 		health_uri /health
+		health_headers {
+			Host 127.0.0.1
+		}
 		health_interval 30s
 		health_timeout 5s
 	}

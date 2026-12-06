@@ -26,15 +26,17 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
     Write-Info "Docker n'est pas installe. Tentative d'installation via winget..."
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) {
+            throw "Echec de l'installation de Docker Desktop via winget (code $LASTEXITCODE)."
+        }
         Write-Host "[Warranty] Docker Desktop a ete installe. Ouvrez Docker Desktop (et redemarrez Windows si demande), puis relancez .\install.ps1." -ForegroundColor Yellow
         exit 0
     }
     throw "Installez Docker Desktop pour Windows puis relancez .\install.ps1 : https://www.docker.com/products/docker-desktop/"
 }
 
-try {
-    docker info | Out-Null
-} catch {
+docker info | Out-Null
+if ($LASTEXITCODE -ne 0) {
     $dockerDesktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
     if (Test-Path $dockerDesktop) {
         Write-Info "Demarrage de Docker Desktop..."
@@ -42,11 +44,10 @@ try {
         $dockerReady = $false
         for ($i = 0; $i -lt 30; $i++) {
             Start-Sleep -Seconds 3
-            try {
-                docker info | Out-Null
+            docker info | Out-Null
+            if ($LASTEXITCODE -eq 0) {
                 $dockerReady = $true
                 break
-            } catch {
             }
         }
         if (-not $dockerReady) {
@@ -58,6 +59,9 @@ try {
 }
 
 docker compose version | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw "Le plugin 'docker compose' est manquant. Mettez a jour Docker puis relancez .\install.ps1."
+}
 
 $envFile = Join-Path $PSScriptRoot ".env"
 $setupKeyCreated = $null
@@ -92,6 +96,9 @@ if (-not (Test-Path $envFile)) {
 
 Write-Info "Construction et demarrage de Warranty (redemarrage automatique actif)..."
 docker compose -f docker-compose.local.yml up -d --build
+if ($LASTEXITCODE -ne 0) {
+    throw "Le demarrage de Warranty a echoue (code $LASTEXITCODE)."
+}
 
 $url = "http://localhost:$Port"
 Write-Info "Attente du demarrage sur $url/health..."

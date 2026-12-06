@@ -211,6 +211,9 @@ docs/             architecture, API, sécurité, démo, design
 
 ## 👩‍💻 Développement
 
+Pour une installation réelle (Docker, HTTPS ou installation locale), suivez le
+[guide de déploiement](docs/DEPLOY.md). Les commandes ci-dessous démarrent la démo Appelia.
+
 ```sh
 cp .env.example .env
 uv python install 3.12

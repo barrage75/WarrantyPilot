@@ -24,6 +24,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     WP_JOURNAL_ARCHIVE_DIR=/data/journal-archive \
     WP_MAILDIR_PATH=/data/mail \
     WP_INTAKE_MAILDIR=/data/inbox \
+    WP_INTAKE_DOCUMENTS=/data/documents \
     WP_EMAIL_SENT_LEDGER_PATH=/data/email_sent.jsonl \
     WP_FOLLOWUP_OUTBOX_PATH=/data/followup.sqlite3 \
     WP_BROWSER_RUNTIME_DIR=/data/browser \
@@ -56,7 +57,7 @@ COPY docker/entrypoint.sh docker/backup-loop.sh /app/docker/
 RUN chmod +x /app/docker/entrypoint.sh /app/docker/backup-loop.sh \
     && groupadd --gid 10001 warrantypilot \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin warrantypilot \
-    && mkdir -p /data/anchors /data/journal-archive /data/browser/screenshots /data/backups /data/mail /data/inbox \
+    && mkdir -p /data/anchors /data/journal-archive /data/browser/screenshots /data/backups /data/mail /data/inbox /data/documents \
     && chown -R warrantypilot:warrantypilot /app /data
 
 WORKDIR /app
