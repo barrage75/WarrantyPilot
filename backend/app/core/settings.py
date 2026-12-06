@@ -82,6 +82,9 @@ class AppSettings(BaseSettings):
     gmail_client_secret: SecretStr | None = None
     gmail_refresh_token: SecretStr | None = None
     gmail_label_id: str | None = None
+    dell_warranty_client_id: SecretStr | None = None
+    dell_warranty_client_secret: SecretStr | None = None
+    lenovo_warranty_client_id: SecretStr | None = None
     public_url: str | None = None
     domain: str | None = None
     cookie_secure: bool | None = None

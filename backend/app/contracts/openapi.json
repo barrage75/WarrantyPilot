@@ -197,6 +197,99 @@
         }
       }
     },
+    "/api/equipment/{equipment_id}/manufacturer-warranty": {
+      "get": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Get Manufacturer Warranty",
+        "operationId": "get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Check Manufacturer Warranty",
+        "operationId": "check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Manufacturer verification unavailable for this equipment"
+          },
+          "429": {
+            "description": "Rate limit; see the Retry-After header"
+          },
+          "502": {
+            "description": "Manufacturer request failed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manufacturers": {
       "get": {
         "tags": [
@@ -1932,6 +2025,91 @@
         ],
         "title": "Assignee"
       },
+      "Availability": {
+        "type": "string",
+        "enum": [
+          "available",
+          "not_configured",
+          "unavailable",
+          "unsupported",
+          "serial_missing"
+        ],
+        "title": "Availability"
+      },
+      "Capability": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "manual_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Url"
+          },
+          "missing_variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Variables",
+            "default": []
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "prerequisites": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prerequisites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Capability"
+      },
       "Case": {
         "properties": {
           "id": {
@@ -2345,6 +2523,16 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ChecklistStepUpdate"
+      },
+      "Comparison": {
+        "type": "string",
+        "enum": [
+          "match",
+          "mismatch",
+          "local_missing",
+          "manufacturer_missing"
+        ],
+        "title": "Comparison"
       },
       "ConnectionResult": {
         "properties": {
@@ -3540,6 +3728,48 @@
         ],
         "title": "Notification"
       },
+      "Observation": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ObservationStatus"
+          },
+          "warranty_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty End"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "checked_at"
+        ],
+        "title": "Observation"
+      },
+      "ObservationStatus": {
+        "type": "string",
+        "enum": [
+          "covered",
+          "expired",
+          "not_covered",
+          "unknown",
+          "not_found",
+          "ambiguous"
+        ],
+        "title": "ObservationStatus"
+      },
       "Person": {
         "properties": {
           "id": {
@@ -3747,6 +3977,16 @@
           "excerpt"
         ],
         "title": "Provenance"
+      },
+      "Provider": {
+        "type": "string",
+        "enum": [
+          "dell",
+          "lenovo",
+          "hp",
+          "apple"
+        ],
+        "title": "Provider"
       },
       "PurchaseDecision": {
         "properties": {
@@ -4593,6 +4833,58 @@
           "out_of_manufacturer"
         ],
         "title": "VerdictValue"
+      },
+      "WarrantyView": {
+        "properties": {
+          "capability": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/Comparison"
+          },
+          "local_warranty_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Warranty End"
+          },
+          "days_delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Delta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capability",
+          "last_result",
+          "comparison",
+          "local_warranty_end",
+          "days_delta"
+        ],
+        "title": "WarrantyView"
       }
     }
   }

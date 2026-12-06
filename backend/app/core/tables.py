@@ -4,6 +4,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     Date,
+    Float,
     ForeignKey,
     Integer,
     MetaData,
@@ -114,6 +115,25 @@ equipment = Table(
     Column("invoice_number", Text),
     Column("delivery_date", Date),
     Column("ship_date", Date),
+)
+
+manufacturer_warranty_checks = Table(
+    "manufacturer_warranty_checks",
+    Base.metadata,
+    Column(
+        "equipment_id", String(36), ForeignKey("equipment.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column("last_attempt_at", Float, nullable=False),
+    Column("provider", String(16)),
+    Column("serial", Text),
+    Column("result", JSON),
+)
+
+manufacturer_warranty_limits = Table(
+    "manufacturer_warranty_limits",
+    Base.metadata,
+    Column("provider", String(16), primary_key=True),
+    Column("next_allowed_at", Float, nullable=False),
 )
 
 equipment_suppliers = Table(

@@ -106,6 +106,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/equipment/{equipment_id}/manufacturer-warranty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Manufacturer Warranty */
+        get: operations["get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get"];
+        put?: never;
+        /** Check Manufacturer Warranty */
+        post: operations["check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/manufacturers": {
         parameters: {
             query?: never;
@@ -936,6 +954,29 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * Availability
+         * @enum {string}
+         */
+        Availability: "available" | "not_configured" | "unavailable" | "unsupported" | "serial_missing";
+        /** Capability */
+        Capability: {
+            status: components["schemas"]["Availability"];
+            provider?: components["schemas"]["Provider"] | null;
+            /** Source */
+            source?: string | null;
+            /** Manual Url */
+            manual_url?: string | null;
+            /**
+             * Missing Variables
+             * @default []
+             */
+            missing_variables: string[];
+            /** Reason */
+            reason?: string | null;
+            /** Prerequisites */
+            prerequisites?: string | null;
+        };
         /** Case */
         Case: {
             /**
@@ -1079,6 +1120,11 @@ export interface components {
             /** Person Id */
             person_id?: string | null;
         };
+        /**
+         * Comparison
+         * @enum {string}
+         */
+        Comparison: "match" | "mismatch" | "local_missing" | "manufacturer_missing";
         /** ConnectionResult */
         ConnectionResult: {
             /** Ok */
@@ -1488,6 +1534,22 @@ export interface components {
                 [key: string]: string | number | boolean | null;
             };
         };
+        /** Observation */
+        Observation: {
+            status: components["schemas"]["ObservationStatus"];
+            /** Warranty End */
+            warranty_end?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /**
+         * ObservationStatus
+         * @enum {string}
+         */
+        ObservationStatus: "covered" | "expired" | "not_covered" | "unknown" | "not_found" | "ambiguous";
         /** Person */
         Person: {
             /**
@@ -1557,6 +1619,11 @@ export interface components {
                 number
             ] | null;
         };
+        /**
+         * Provider
+         * @enum {string}
+         */
+        Provider: "dell" | "lenovo" | "hp" | "apple";
         /** PurchaseDecision */
         PurchaseDecision: {
             /**
@@ -1861,6 +1928,16 @@ export interface components {
          * @enum {string}
          */
         VerdictValue: "covered" | "likely_covered" | "to_verify" | "not_covered" | "out_of_manufacturer";
+        /** WarrantyView */
+        WarrantyView: {
+            capability: components["schemas"]["Capability"];
+            last_result: components["schemas"]["Observation"] | null;
+            comparison: components["schemas"]["Comparison"];
+            /** Local Warranty End */
+            local_warranty_end: string | null;
+            /** Days Delta */
+            days_delta: number | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -2012,6 +2089,89 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarrantyView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                equipment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WarrantyView"];
+                };
+            };
+            /** @description Manufacturer verification unavailable for this equipment */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Rate limit; see the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Manufacturer request failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
