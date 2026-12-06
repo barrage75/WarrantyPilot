@@ -5,7 +5,15 @@ Ce guide explique pas à pas comment installer **Warranty** pour un usage réel 
 2. **En ligne sur un hébergeur simple** (Fly.io ou Render) sans gérer de serveur.
 3. **Chez l'entreprise (PC Windows ou serveur Linux/macOS)** en une seule commande.
 
-L'image Docker de production inclut tout ce dont Warranty a besoin : l'interface web compilée, le serveur FastAPI (Uvicorn), les migrations de base de données au démarrage, Chromium (Playwright) pour le pilotage navigateur et Tesseract (`fra` + `eng`) pour l'OCR. Le faux portail Dell et le faux serveur SMTP de démonstration ne sont **jamais** lancés en production.
+L'image Docker de production démarre en **`WP_MODE=production` + `WP_ENV=production`** (base vide, comptes réels, aucune donnée Appelia). La démonstration locale reste accessible séparément via `./demo.sh` ou `demo.cmd`.
+
+L'image inclut tout ce dont Warranty a besoin : l'interface web compilée, le serveur FastAPI (Uvicorn), les migrations de base de données au démarrage, Chromium (Playwright) pour le pilotage navigateur et Tesseract (`fra` + `eng`) pour l'OCR. Le faux portail Dell et le faux serveur SMTP de démonstration ne sont **jamais** lancés en production.
+
+### Premier lancement : créer votre espace
+Au premier accès dans le navigateur, Warranty affiche l'écran **« Créer votre espace »** :
+1. Renseignez le nom de votre entreprise, son domaine e-mail (ex. `votre-entreprise.fr`), le SIREN (facultatif) et les identifiants du premier administrateur.
+2. Collez la clé d'installation **`WP_SETUP_KEY`** (générée dans `.env` ou vos secrets hébergeur).
+3. Une fois l'espace créé, retirez `WP_SETUP_KEY` de `.env` (ou des secrets hébergeur) et conservez précieusement `WP_JOURNAL_ANCHOR_KEY`. Pour les détails sur la gestion des comptes réels, voir `docs/PRODUCTION_WORKSPACE.md`.
 
 Toutes les données persistantes vivent dans le volume `/data` :
 - Base SQLite : `/data/warrantypilot.db`
@@ -41,22 +49,23 @@ cd WarrantyPilot
 
 # 3. Créer le fichier .env avec des clés uniques
 cat > .env <<EOF
-WP_ENV=prod
-WP_DEMO_MODE=false
+WP_MODE=production
+WP_ENV=production
 WP_DOMAIN=warranty.votre-entreprise.fr
 WP_PUBLIC_URL=https://warranty.votre-entreprise.fr
 WP_COOKIE_SECURE=true
 WP_JOURNAL_ANCHOR_KEY=$(openssl rand -hex 32)
 WP_SECRET_KEY=$(openssl rand -hex 32)
-WP_DEMO_PASSWORD=$(openssl rand -hex 16)
+WP_SETUP_KEY=$(openssl rand -hex 32)
 EOF
 chmod 600 .env
+grep '^WP_SETUP_KEY=' .env
 
 # 4. Lancer Warranty + HTTPS automatique (Caddy) + sauvegardes quotidiennes
 docker compose up -d --build
 ```
 
-Ouvrez `https://warranty.votre-entreprise.fr` dans votre navigateur : Caddy génère et renouvelle automatiquement le certificat HTTPS Let's Encrypt.
+Ouvrez `https://warranty.votre-entreprise.fr` dans votre navigateur : Caddy génère automatiquement le certificat HTTPS Let's Encrypt, et Warranty affiche l'écran **« Créer votre espace »** (utilisez la clé `WP_SETUP_KEY` affichée ci-dessus, puis retirez-la de `.env`).
 
 ### Mettre à jour
 ```bash
@@ -82,18 +91,19 @@ Les migrations de base de données s'exécutent automatiquement au redémarrage 
    fly secrets set \
      WP_JOURNAL_ANCHOR_KEY="$(openssl rand -hex 32)" \
      WP_SECRET_KEY="$(openssl rand -hex 32)" \
-     WP_DEMO_PASSWORD="$(openssl rand -hex 16)" \
+     WP_SETUP_KEY="$(openssl rand -hex 32)" \
      WP_PUBLIC_URL="https://warranty-pilot.fly.dev"
    ```
 4. Déployez :
    ```bash
    fly deploy
    ```
+5. Ouvrez `https://warranty-pilot.fly.dev`, créez votre espace avec `WP_SETUP_KEY`, puis retirez cette clé (`fly secrets unset WP_SETUP_KEY`).
 
 ### Avec Render (`render.yaml`)
 1. Sur [render.com](https://render.com), cliquez sur **New → Blueprint** et sélectionnez le dépôt `barrage75/WarrantyPilot`.
-2. Render lit `render.yaml`, crée le disque persistant `/data` et génère automatiquement les clés secrètes.
-3. Renseignez `WP_PUBLIC_URL` avec l'URL HTTPS attribuée par Render (ex. `https://warranty-pilot.onrender.com`), puis lancez le déploiement.
+2. Render lit `render.yaml`, crée le disque persistant `/data` et génère automatiquement `WP_JOURNAL_ANCHOR_KEY`, `WP_SECRET_KEY` et `WP_SETUP_KEY`.
+3. Renseignez `WP_PUBLIC_URL` avec l'URL HTTPS attribuée par Render (ex. `https://warranty-pilot.onrender.com`), déployez, puis ouvrez l'URL pour créer votre espace avec `WP_SETUP_KEY`.
 
 ---
 
@@ -102,16 +112,16 @@ Les migrations de base de données s'exécutent automatiquement au redémarrage 
 ### Sur Windows
 1. Téléchargez le dossier du projet sur le PC ou le serveur de l'entreprise.
 2. Faites un clic droit sur `install.ps1` → **Exécuter avec PowerShell** (ou dans PowerShell : `.\install.ps1`).
-3. Le script vérifie/installe Docker Desktop, génère automatiquement les clés secrètes dans `.env`, démarre Warranty et ouvre votre navigateur sur `http://localhost:8080`.
+3. Le script vérifie/installe Docker Desktop, génère automatiquement les clés secrètes (`WP_JOURNAL_ANCHOR_KEY`, `WP_SECRET_KEY`, `WP_SETUP_KEY`) dans `.env`, démarre Warranty en mode production et ouvre votre navigateur sur `http://localhost:8080` pour créer votre espace entreprise.
 4. Pour que Warranty redémarre tout seul après un redémarrage du PC, laissez cochée l'option **Start Docker Desktop when you sign in to your computer** dans Docker Desktop.
 
 ### Sur Linux ou macOS
 ```bash
 ./install.sh
 ```
-Le script vérifie/installe Docker, génère `.env` (`chmod 600`), démarre Warranty avec redémarrage automatique (`restart: unless-stopped`) et ouvre `http://localhost:8080`.
+Le script vérifie/installe Docker, génère `.env` (`chmod 600`) avec `WP_SETUP_KEY`, démarre Warranty en mode production avec redémarrage automatique (`restart: unless-stopped`) et ouvre `http://localhost:8080` sur l'écran **« Créer votre espace »**.
 
-> **Accès depuis le réseau local de l'entreprise** : dans `.env`, remplacez `WP_BIND_HOST=127.0.0.1` par `WP_BIND_HOST=0.0.0.0` et `WP_PUBLIC_URL=http://<IP-du-serveur>:8080`, puis relancez `docker compose -f docker-compose.local.yml up -d`.
+> **Accès depuis le réseau local de l'entreprise** : les cookies de session de production exigent HTTPS sur une adresse autre que `localhost`. Pour exposer Warranty sur le réseau local, placez Caddy en façade avec HTTPS (voir Option 1) plutôt que de l'exposer en HTTP sur une IP réseau.
 
 ---
 
@@ -163,7 +173,7 @@ docker compose exec app python -m app.core.backup verify /data/backups/warranty-
 
 ## Sécurité en production
 
-- **Refus des clés de démonstration** : dès que `WP_ENV=prod`, Warranty refuse de démarrer si `WP_JOURNAL_ANCHOR_KEY`, `WP_SECRET_KEY` ou `WP_DEMO_PASSWORD` utilise une valeur par défaut ou vide.
+- **Refus des clés de démonstration** : dès que `WP_MODE=production` / `WP_ENV=production`, Warranty refuse de démarrer si `WP_JOURNAL_ANCHOR_KEY` (32 caractères min.), `WP_SECRET_KEY` ou `WP_SETUP_KEY` (32 caractères min.) utilise une valeur par défaut ou trop courte, ou si la base contient des données de démonstration.
 - **CORS et hôtes autorisés** : dérivés automatiquement de `WP_DOMAIN` et `WP_PUBLIC_URL`.
 - **Cookies sécurisés** : `HttpOnly`, `SameSite=Strict`, et `Secure` activé par défaut en production (`WP_COOKIE_SECURE=true`).
 - **En-têtes de sécurité** : `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` et `Strict-Transport-Security` (en HTTPS) sont envoyés automatiquement.

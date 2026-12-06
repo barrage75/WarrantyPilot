@@ -83,22 +83,24 @@ if ! docker compose version >/dev/null 2>&1; then
   fail "Le plugin 'docker compose' est manquant. Mettez a jour Docker puis relancez ./install.sh."
 fi
 
+SETUP_KEY_CREATED=""
 if [ ! -f .env ]; then
   say "Creation du fichier .env local avec des cles secretes uniques..."
   ANCHOR_KEY="$(generate_secret)"
   SECRET_KEY="$(generate_secret)"
-  ADMIN_PASS="$(generate_secret | cut -c1-24)"
+  SETUP_KEY="$(generate_secret)"
+  SETUP_KEY_CREATED="$SETUP_KEY"
   umask 077
   cat > .env <<EOF
-WP_ENV=prod
-WP_DEMO_MODE=false
+WP_MODE=production
+WP_ENV=production
 WP_JOURNAL_ANCHOR_KEY=${ANCHOR_KEY}
 WP_SECRET_KEY=${SECRET_KEY}
-WP_DEMO_PASSWORD=${ADMIN_PASS}
+WP_SETUP_KEY=${SETUP_KEY}
 WP_PORT=${WP_PORT}
 WP_BIND_HOST=${WP_BIND_HOST}
 WP_PUBLIC_URL=http://localhost:${WP_PORT}
-WP_COOKIE_SECURE=false
+WP_COOKIE_SECURE=true
 WP_BACKUP_INTERVAL_SECONDS=86400
 WP_BACKUP_RETENTION=14
 EOF
@@ -140,6 +142,10 @@ if [ "$READY" -ne 1 ]; then
 fi
 
 say "Warranty est pret : ${URL}"
+if [ -n "$SETUP_KEY_CREATED" ]; then
+  say "Premier lancement : ouvrez ${URL} pour creer votre espace entreprise."
+  say "Cle d'installation (WP_SETUP_KEY) enregistree dans .env : ${SETUP_KEY_CREATED}"
+fi
 if command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$URL" >/dev/null 2>&1 || true
 elif command -v open >/dev/null 2>&1; then

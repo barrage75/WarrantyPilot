@@ -11,10 +11,10 @@ services:
       mountPath: /data
       sizeGB: 10
     envVars:
+      - key: WP_MODE
+        value: production
       - key: WP_ENV
-        value: prod
-      - key: WP_DEMO_MODE
-        value: "false"
+        value: production
       - key: WP_FORWARDED_ALLOW_IPS
         value: "*"
       - key: WP_COOKIE_SECURE
@@ -23,7 +23,7 @@ services:
         generateValue: true
       - key: WP_SECRET_KEY
         generateValue: true
-      - key: WP_DEMO_PASSWORD
+      - key: WP_SETUP_KEY
         generateValue: true
       - key: WP_PUBLIC_URL
         sync: false

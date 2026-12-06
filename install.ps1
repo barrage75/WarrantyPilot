@@ -60,21 +60,23 @@ try {
 docker compose version | Out-Null
 
 $envFile = Join-Path $PSScriptRoot ".env"
+$setupKeyCreated = $null
 if (-not (Test-Path $envFile)) {
     Write-Info "Creation du fichier .env local avec des cles secretes uniques..."
     $anchorKey = New-RandomHex -ByteCount 32
     $secretKey = New-RandomHex -ByteCount 32
-    $adminPass = (New-RandomHex -ByteCount 16).Substring(0, 24)
+    $setupKey = New-RandomHex -ByteCount 32
+    $setupKeyCreated = $setupKey
     $envContent = @(
-        "WP_ENV=prod"
-        "WP_DEMO_MODE=false"
+        "WP_MODE=production"
+        "WP_ENV=production"
         "WP_JOURNAL_ANCHOR_KEY=$anchorKey"
         "WP_SECRET_KEY=$secretKey"
-        "WP_DEMO_PASSWORD=$adminPass"
+        "WP_SETUP_KEY=$setupKey"
         "WP_PORT=$Port"
         "WP_BIND_HOST=$BindHost"
         "WP_PUBLIC_URL=http://localhost:$Port"
-        "WP_COOKIE_SECURE=false"
+        "WP_COOKIE_SECURE=true"
         "WP_BACKUP_INTERVAL_SECONDS=86400"
         "WP_BACKUP_RETENTION=14"
     ) -join "`n"
@@ -111,5 +113,9 @@ if (-not $ready) {
 }
 
 Write-Info "Warranty est pret : $url"
+if ($setupKeyCreated) {
+    Write-Info "Premier lancement : ouvrez $url pour creer votre espace entreprise."
+    Write-Host "[Warranty] Cle d'installation (WP_SETUP_KEY) enregistree dans .env : $setupKeyCreated" -ForegroundColor Yellow
+}
 Write-Info "Conseil : dans Docker Desktop > Settings > General, laissez coche 'Start Docker Desktop when you sign in to your computer' pour le demarrage automatique."
 Start-Process $url

@@ -200,7 +200,12 @@ def assert_secure_configuration(settings: AppSettings) -> None:
             raise InsecureConfigurationError("Production requires explicit WP_TRUSTED_HOSTS")
         for origin in settings.effective_cors_origins():
             url = urlsplit(origin)
-            if "*" in origin or url.scheme != "https" or not url.hostname:
+            is_loopback_http = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1"}
+            if (
+                "*" in origin
+                or not url.hostname
+                or (url.scheme != "https" and not is_loopback_http)
+            ):
                 raise InsecureConfigurationError("Production requires HTTPS WP_CORS_ORIGINS")
         if settings.email_sender.casefold().endswith("@appelia.example"):
             raise InsecureConfigurationError("Production cannot use the demo WP_EMAIL_SENDER")

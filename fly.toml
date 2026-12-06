@@ -6,12 +6,13 @@ primary_region = "cdg"
 
 [env]
   PORT = "8000"
-  WP_ENV = "prod"
-  WP_DEMO_MODE = "false"
+  WP_MODE = "production"
+  WP_ENV = "production"
   WP_FORWARDED_ALLOW_IPS = "*"
   WP_DATABASE_URL = "sqlite:////data/warrantypilot.db"
   WP_ANCHOR_FILE = "/data/anchors/anchors.jsonl"
   WP_JOURNAL_ARCHIVE_DIR = "/data/journal-archive"
+  WP_INTAKE_MAILDIR = "/data/inbox"
   WP_BROWSER_RUNTIME_DIR = "/data/browser"
   WP_COOKIE_SECURE = "true"
 

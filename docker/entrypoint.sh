@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-mkdir -p /data/anchors /data/journal-archive /data/browser/screenshots /data/backups /data/mail
+mkdir -p /data/anchors /data/journal-archive /data/browser/screenshots /data/backups /data/mail /data/inbox
 
 cd /app/backend
 alembic -c /app/backend/alembic.ini upgrade head
