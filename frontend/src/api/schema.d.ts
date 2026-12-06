@@ -1545,6 +1545,8 @@ export interface components {
             role: "admin" | "operator";
             /** Expires At */
             expires_at?: string | null;
+            /** Workspace */
+            workspace?: string | null;
         };
         /** Settings */
         "Settings-Input": {

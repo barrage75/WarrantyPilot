@@ -5,18 +5,20 @@ import { LogOut } from "lucide-react";
 import { ApiError, localRequest } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { toast } from "sonner";
 import heroImage from "@/assets/iso/hero.webp";
 import verticalLogo from "@/assets/brand/warranty-logo-vertical.webp";
 import { OperatorContext, useOperator, type SessionUser } from "./operator-state";
+import { ProductionLogin } from "./workspace/ProductionLogin";
 type LoginPerson = { id: string; name: string; role: "admin" | "operator" };
 async function fetchMe(): Promise<SessionUser | null> {
  try { return await localRequest<SessionUser>("/auth/me"); } catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
 }
 export function OperatorProvider({ children }: { children: ReactNode }) {
  const cache = useQueryClient();
- const me = useQuery({ queryKey: ["auth", "me"], queryFn: fetchMe, staleTime: 60000, retry: false });
- const logout = useMutation({ mutationFn: () => localRequest<unknown>("/auth/logout", "POST").catch(() => undefined), onSettled: () => { cache.clear(); void cache.invalidateQueries({ queryKey: ["auth", "me"] }); } });
  const { t } = useTranslation("common");
+ const me = useQuery({ queryKey: ["auth", "me"], queryFn: fetchMe, staleTime: 60000, retry: false });
+ const logout = useMutation({ mutationFn: () => localRequest<void>("/auth/logout", "POST"), onSuccess: () => { cache.clear(); cache.setQueryData(["auth", "me"], null); }, onError: () => toast.error(t("error")) });
  if (me.isPending) return <p role="status" className="p-6">{t("loading")}</p>;
  const user = me.data ?? null;
  if (!user) return <LoginScreen/>;
@@ -30,6 +32,8 @@ export function LoginScreen() {
  const [personId, setPersonId] = useState(""), [password, setPassword] = useState(""), [failed, setFailed] = useState(false);
  const login = useMutation({ mutationFn: () => localRequest<SessionUser>("/auth/login", "POST", { person_id: personId, password }), onSuccess: user => { setPassword(""); cache.setQueryData(["auth", "me"], user); }, onError: () => setFailed(true) });
  function submit(event: FormEvent) { event.preventDefault(); setFailed(false); if (personId) login.mutate(); }
+ if (people.isPending) return <p role="status" className="p-6">{t("loading")}</p>;
+ if (people.error instanceof ApiError && people.error.status === 409) return <ProductionLogin/>;
  return <main className="flex min-h-screen items-center justify-center bg-canvas p-4 sm:p-6"><Card className="w-full max-w-2xl space-y-5">
   <header className="text-center">
    <img src={verticalLogo} alt={t("product")} className="mx-auto h-16 w-auto"/>

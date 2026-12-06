@@ -9,6 +9,8 @@ from app.contracts.enums import IncidentKind, IncidentReportedVia, PurchaseGuard
 from app.contracts.interfaces import RulesEngine
 from app.contracts.models import Equipment, Fact, Incident, Right, Rule, Verdict
 from app.core import tables
+from app.core.settings import AppSettings
+from app.core.workspace import company_identity
 from app.ingestion.normalize import normalize_facts
 from app.rules import DeterministicRulesEngine
 
@@ -103,8 +105,22 @@ def savings_totals(session: Session, engine: RulesEngine, rules: list[Rule]) -> 
     }
 
 
-def rules_engine(application: Any) -> RulesEngine:
+def scoped_rules_engine(
+    engine: RulesEngine, session: Session, settings: AppSettings
+) -> RulesEngine:
+    if settings.is_production and isinstance(engine, DeterministicRulesEngine):
+        return engine.for_workspace(company_identity(session, settings).name)
+    return engine
+
+
+def rules_engine(application: Any, session: Session | None = None) -> RulesEngine:
+    settings: AppSettings = application.state.app_settings
     engine: RulesEngine = application.state.services.get(
         "rules_engine"
-    ) or DeterministicRulesEngine(application.state.app_settings.demo_today)
-    return engine
+    ) or DeterministicRulesEngine(lambda: settings.today)
+    if session is not None:
+        return scoped_rules_engine(engine, session, settings)
+    if not settings.is_production:
+        return engine
+    with application.state.session_factory() as owned_session:
+        return scoped_rules_engine(engine, owned_session, settings)

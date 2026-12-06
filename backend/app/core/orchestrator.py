@@ -73,7 +73,8 @@ from app.core.tables import (
 from app.core.tables import (
     settings as settings_table,
 )
-from app.core.warranty import evaluate_equipment
+from app.core.warranty import evaluate_equipment, scoped_rules_engine
+from app.core.workspace import DEMO_DOMAIN, DEMO_LEGAL_NAME, company_identity
 
 
 def _case_number_from_proof(proof: str | None) -> str | None:
@@ -307,13 +308,22 @@ class Orchestrator:
 
             if case.verdict is None:
                 verdict = self._evaluate_verdict(
-                    self.rules_engine,
+                    scoped_rules_engine(self.rules_engine, session, self.app_settings),
                     equipment_model,
                     case_facts,
                     incident_model,
                     self.rules,
                     case_rights,
                 )
+                if self.app_settings.is_production:
+                    channel = verdict.channel or case.channel
+                    if channel != Channel.EMAIL_RESELLER or not (
+                        channel in self.action_adapters
+                        and self._reseller_email(session, case) is not None
+                    ):
+                        verdict = verdict.model_copy(
+                            update={"channel": Channel.MANUAL, "target_url": None}
+                        )
                 self._record_step(
                     session,
                     case.id,
@@ -368,6 +378,8 @@ class Orchestrator:
                 suspicious_signal=suspicious_signal,
                 purchase_proof_llm_only=purchase_proof_is_llm_only(case_facts),
             )
+            if self.app_settings.is_production and policy.outcome == PolicyOutcome.AUTO_SEND:
+                policy = policy.model_copy(update={"outcome": PolicyOutcome.NEEDS_VALIDATION})
             self._record_step(
                 session,
                 case.id,
@@ -507,6 +519,21 @@ class Orchestrator:
 
         return case, action, adapter
 
+    def _reseller_email(self, session: Session, case: Case) -> str | None:
+        email = session.execute(
+            select(suppliers.c.email)
+            .join(equipment_suppliers, equipment_suppliers.c.supplier_id == suppliers.c.id)
+            .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
+        ).scalar_one_or_none()
+        if not self.app_settings.is_production:
+            return str(email) if email is not None else "warranty@revendeur-test.example"
+        if not email:
+            return None
+        address = str(email)
+        if address.casefold().endswith((".example", ".test", ".invalid")):
+            return None
+        return address
+
     def _prepare_action(
         self, session: Session, case: Case
     ) -> tuple[Action, ActionAdapter | None, int, bool]:
@@ -554,26 +581,16 @@ class Orchestrator:
         ).first()
         category = str(equipment_row.category).casefold() if equipment_row is not None else ""
         channel = (case.verdict.channel if case.verdict is not None else None) or case.channel
+        production = self.app_settings.is_production
+        identity = company_identity(session, self.app_settings)
         adapter = self.action_adapters.get(channel)
         recipient: str | None = None
         if channel == Channel.EMAIL_RESELLER:
-            supplier_row = session.execute(
-                select(suppliers.c.email)
-                .join(
-                    equipment_suppliers,
-                    equipment_suppliers.c.supplier_id == suppliers.c.id,
-                )
-                .where(equipment_suppliers.c.equipment_id == str(case.equipment_id))
-            ).first()
-            recipient = (
-                str(supplier_row.email)
-                if supplier_row is not None
-                else "warranty@revendeur-test.example"
-            )
-        elif channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
+            recipient = self._reseller_email(session, case)
+        elif not production and channel == Channel.EMAIL_MANUFACTURER_SUPPORT:
             brand = str(equipment_row.brand).casefold() if equipment_row is not None else "jabra"
             recipient = f"support@{brand}.example"
-        elif channel == Channel.EMAIL_LESSOR:
+        elif not production and channel == Channel.EMAIL_LESSOR:
             recipient = "support@locaprint-test.example"
 
         if channel == Channel.BROWSER_PORTAL:
@@ -589,7 +606,7 @@ class Orchestrator:
         }
         if recipient is not None:
             payload["to"] = recipient
-        if channel.value.startswith("email"):
+        if channel.value.startswith("email") or (production and channel == Channel.MANUAL):
             document_ids: set[str] = set(
                 session.execute(
                     select(equipment_documents.c.document_id).where(
@@ -672,8 +689,8 @@ class Orchestrator:
                     "issue_description": (
                         str(incident_row.description) if incident_row is not None else ""
                     ),
-                    "company_name": "Appelia SAS",
-                    "purchase_country": "France",
+                    "company_name": identity.name if production else DEMO_LEGAL_NAME,
+                    "purchase_country": "" if production else "France",
                     "contract_reference": contract_reference,
                     "documents": [
                         {
@@ -686,7 +703,10 @@ class Orchestrator:
                     ],
                 }
             )
-        if channel == Channel.BROWSER_PORTAL:
+            if production:
+                payload["contact_email"] = identity.contact_email
+                payload["company_siren"] = identity.siren
+        if not production and channel == Channel.BROWSER_PORTAL:
             browser_settings = BrowserSettings.from_env()
             target_url = (
                 case.verdict.target_url
@@ -697,12 +717,12 @@ class Orchestrator:
             if equipment_row is not None and incident_row is not None and person_row is not None:
                 full_name = str(person_row.name).strip().split(maxsplit=1)
                 first_name = full_name[0] if full_name else "Démo"
-                last_name = full_name[1] if len(full_name) > 1 else "Appelia"
+                last_name = full_name[1] if len(full_name) > 1 else identity.name
                 person_email = str(person_row.email or "")
                 contact_email = (
                     person_email
                     if person_email.rsplit("@", 1)[-1].casefold().endswith(".example")
-                    else f"contact-{incident_row.reporter_id}@appelia.example"
+                    else f"contact-{incident_row.reporter_id}@{DEMO_DOMAIN}"
                 )
                 incident_description = str(incident_row.description).strip()
                 problem_description = (
@@ -745,7 +765,7 @@ class Orchestrator:
                     contact_last_name=last_name,
                     contact_email=contact_email,
                     contact_phone="0102030405",
-                    company_name="Appelia SAS",
+                    company_name=DEMO_LEGAL_NAME,
                     address_line1="1 rue de l'Exemple",
                     postal_code="75000",
                     city="Paris",

@@ -50,6 +50,34 @@ auth_sessions = Table(
     CheckConstraint("role IN ('admin', 'operator')", name="ck_auth_sessions_role"),
 )
 
+workspace = Table(
+    "workspace",
+    Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("name", String(160), nullable=False),
+    Column("email_domain", String(253), nullable=False),
+    Column("siren", String(9)),
+    Column("contact_email", String(254), nullable=False),
+    CheckConstraint("id = 1", name="ck_workspace_singleton"),
+)
+
+accounts = Table(
+    "accounts",
+    Base.metadata,
+    Column("person_id", String(36), ForeignKey("people.id"), primary_key=True),
+    Column("email", String(254), nullable=False, unique=True),
+    Column("password_hash", Text, nullable=False),
+    Column("active", Boolean, nullable=False),
+)
+
+login_attempts = Table(
+    "login_attempts",
+    Base.metadata,
+    Column("scope", String(80), primary_key=True),
+    Column("attempts", Integer, nullable=False),
+    Column("expires_at", Integer, nullable=False, index=True),
+)
+
 suppliers = Table(
     "suppliers",
     Base.metadata,

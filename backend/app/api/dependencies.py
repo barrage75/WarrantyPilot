@@ -59,7 +59,9 @@ def require_session(request: Request) -> Operator:
     operator = None
     if token:
         with request.app.state.session_factory() as session:
-            operator = resolve_session(session, token)
+            operator = resolve_session(
+                session, token, production=get_app_settings(request).is_production
+            )
     if operator is None:
         raise HTTPException(
             status_code=401,

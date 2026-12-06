@@ -189,6 +189,9 @@ class EmailActionAdapter:
         if cc:
             msg["Cc"] = ", ".join(cc)
         company = p.get("company_name", "Appelia")
+        contact = p.get("contact_email")
+        if isinstance(contact, str) and contact:
+            msg["Reply-To"] = contact
         certificate_refs = ", ".join(
             doc.get("id", "—") for doc in documents if doc.get("kind") == "warranty_certificate"
         )
@@ -239,12 +242,18 @@ class EmailActionAdapter:
             msg["X-WarrantyPilot-Document"] = reference
             lines.append(f"Document: {doc.get('filename', '—')} ({reference})")
         lines.extend(["", "Kind regards," if english else "Cordialement,", company])
+        if isinstance(contact, str) and contact:
+            lines.append(contact)
+        if p.get("company_siren"):
+            lines.append(f"SIREN: {p['company_siren']}")
         if self.ai_disclosure:
+            represented_company = company if contact else "Appelia"
             msg["X-WarrantyPilot-AI"] = "generated"
             lines.append(
-                "Prepared with AI assistance (WarrantyPilot) on behalf of Appelia"
+                f"Prepared with AI assistance (WarrantyPilot) on behalf of {represented_company}"
                 if english
-                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte d'Appelia"
+                else "Préparé avec l'assistance d'une IA (WarrantyPilot) pour le compte de "
+                f"{represented_company}"
             )
         msg.set_content("\n".join(lines))
         return msg

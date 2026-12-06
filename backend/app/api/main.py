@@ -8,8 +8,11 @@ from threading import Lock
 from typing import Any, cast
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.engine import Engine, ScalarResult
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,6 +36,7 @@ from app.actions.email.transports import (
 from app.actions.manual import ManualAdapter
 from app.api.dependencies import require_session
 from app.api.routers import (
+    accounts,
     agent,
     auth,
     cases,
@@ -60,6 +64,7 @@ from app.core.settings import AppSettings, assert_secure_configuration, get_sett
 from app.core.settings_store import read_settings
 from app.core.status import recover_interrupted_sends
 from app.core.tables import action_results, actions, events
+from app.core.workspace import assert_workspace_configuration
 from app.followup.composite import CompositeFollowUp
 from app.followup.portal import DellPortalFollowUp, PortalReference
 from app.followup.reminders import ReminderOutbox, ReminderPlanner, ReminderScheduler
@@ -246,44 +251,68 @@ def create_app(
         configure_journal_key(active_settings.journal_anchor_key)
         active_settings.anchor_file.parent.mkdir(parents=True, exist_ok=True)
         create_schema(active_engine)
+        with active_session_factory() as session:
+            assert_workspace_configuration(session, active_settings)
         recover_interrupted_sends(active_session_factory)
         application.state.engine = active_engine
         application.state.session_factory = active_session_factory
         application.state.app_settings = active_settings
         application.state.followup_tick_lock = Lock()
         if services is None:
-            mail_transport = _build_mail_transport(active_settings)
+            production = active_settings.is_production
+            gmail_configured = all(
+                (
+                    active_settings.gmail_client_id,
+                    active_settings.gmail_client_secret,
+                    active_settings.gmail_refresh_token,
+                    active_settings.gmail_label_id,
+                    active_settings.email_sender,
+                )
+            )
+            mail_transport = (
+                _build_mail_transport(active_settings)
+                if not production or gmail_configured
+                else None
+            )
             sent_ledger = _build_sent_ledger(active_settings, active_session_factory)
+            adapters: dict[Channel, ActionAdapter] = {
+                Channel.MANUAL: ManualAdapter(production=production),
+            }
+            if mail_transport is not None:
+                email_adapters = _build_email_adapters(
+                    active_settings, active_session_factory, mail_transport, sent_ledger
+                )
+                if production:
+                    adapters[Channel.EMAIL_RESELLER] = email_adapters[Channel.EMAIL_RESELLER]
+                else:
+                    adapters.update(email_adapters)
+            if not production:
+                adapters[Channel.BROWSER_PORTAL] = BrowserPortalAdapter(
+                    BrowserSettings.from_env(),
+                    on_step=_browser_step_recorder(active_session_factory),
+                )
             application.state.services = {
                 "extractor": ExtractorRegistry(),
                 "rules_engine": DeterministicRulesEngine(
-                    today=active_settings.demo_today,
+                    today=lambda: active_settings.today,
                     classifier=KeywordIncidentClassifier(),
                 ),
                 "rules": load_rules(DEFAULT_RULES_DIR),
-                "action_adapters": {
-                    **_build_email_adapters(
-                        active_settings,
-                        active_session_factory,
-                        mail_transport,
-                        sent_ledger,
-                    ),
-                    Channel.BROWSER_PORTAL: BrowserPortalAdapter(
-                        BrowserSettings.from_env(),
-                        on_step=_browser_step_recorder(active_session_factory),
-                    ),
-                    Channel.MANUAL: ManualAdapter(),
-                },
+                "action_adapters": adapters,
             }
             application.state.services["follow_up"] = CompositeFollowUp(
                 email=EmailReplyChecker(
                     mail_transport,
                     sent_ledger,
                     sender=active_settings.email_sender,
-                ),
+                )
+                if mail_transport is not None
+                else None,
                 portal=DellPortalFollowUp(
                     lambda case: _resolve_portal_reference(active_session_factory, case)
-                ),
+                )
+                if not production
+                else None,
             )
         else:
             application.state.services = services
@@ -307,7 +336,7 @@ def create_app(
 
     configured_settings = app_settings or get_settings()
     assert_secure_configuration(configured_settings)
-    docs_enabled = configured_settings.environment == "dev"
+    docs_enabled = not configured_settings.secure_cookies
     application = FastAPI(
         title="WarrantyPilot API",
         version="0.1.0",
@@ -319,8 +348,18 @@ def create_app(
     application.state.app_settings = configured_settings
     application.state.session_factory = active_session_factory
     application.state.chat_conversations = {}
+    application.state.chat_owners = {}
     application.state.scans = {}
     application.state.scan_tasks = set()
+    if configured_settings.is_production:
+
+        @application.exception_handler(RequestValidationError)
+        async def redact_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+            if request.url.path.startswith("/api/auth/"):
+                return JSONResponse(status_code=422, content={"detail": "Invalid account fields"})
+            return await request_validation_exception_handler(request, exc)
+
+        application.include_router(accounts.router, prefix="/api")
     application.middleware("http")(origin_guard_and_anchor)
     application.add_middleware(
         CORSMiddleware,
@@ -347,10 +386,13 @@ def create_app(
         journal.router,
         agent.router,
         settings.router,
-        demo.router,
     ):
         application.include_router(
             api_router, prefix="/api", dependencies=[Depends(require_session)]
+        )
+    if not configured_settings.is_production:
+        application.include_router(
+            demo.router, prefix="/api", dependencies=[Depends(require_session)]
         )
     return application
 

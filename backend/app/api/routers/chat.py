@@ -10,8 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_orchestrator, get_session
-from app.contracts.enums import EventType, IncidentReportedVia
+from app.api.dependencies import actor_for, get_orchestrator, get_session, require_session
+from app.contracts.enums import EventType, IncidentReportedVia, RealityBadge
+from app.core.auth import Operator
 from app.core.journal import append_event
 from app.core.orchestrator import Orchestrator
 from app.core.tables import people
@@ -79,11 +80,16 @@ class ChatLLM(Protocol):
 def start_conversation(
     request: Request,
     session: Session = Depends(get_session),
+    operator: Operator = Depends(require_session),
 ) -> ChatConversation:
     conversation_id = str(uuid4())
-    messages = [ChatMessage(id=str(uuid4()), role="assistant", text_key="greeting")]
+    production = request.app.state.app_settings.is_production
+    greeting = "greetingProduction" if production else "greeting"
+    messages = [ChatMessage(id=str(uuid4()), role="assistant", text_key=greeting)]
     conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
     conversations[conversation_id] = messages
+    if production:
+        request.app.state.chat_owners[conversation_id] = operator.person_id
     append_event(
         session,
         EventType.CHAT_DISCLOSURE,
@@ -112,11 +118,17 @@ async def send_message(
     request: Request,
     session: Session = Depends(get_session),
     orchestrator: Orchestrator = Depends(get_orchestrator),
+    operator: Operator = Depends(require_session),
 ) -> ChatReply:
     conversations: dict[str, list[ChatMessage]] = request.app.state.chat_conversations
     messages = conversations.get(conversation_id)
-    if messages is None:
+    production = request.app.state.app_settings.is_production
+    if messages is None or (
+        production and request.app.state.chat_owners.get(conversation_id) != operator.person_id
+    ):
         raise HTTPException(status_code=404, detail="Conversation not found")
+    if production:
+        actor_for(operator, body.reporter_id)
     if (
         session.execute(select(people.c.id).where(people.c.id == str(body.reporter_id))).first()
         is None
@@ -125,7 +137,11 @@ async def send_message(
 
     messages.append(ChatMessage(id=str(uuid4()), role="human", text=body.text.strip()))
     result = report_failure(
-        session, body.reporter_id, body.text, reported_via=IncidentReportedVia.CHAT
+        session,
+        body.reporter_id,
+        body.text,
+        reported_via=IncidentReportedVia.CHAT,
+        badge=RealityBadge.REAL if production else RealityBadge.SIMULATED,
     )
     case_id = result.case_id
     equipment_label = result.equipment_label

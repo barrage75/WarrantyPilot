@@ -4,6 +4,7 @@
   "human": "Vous",
   "assistant": "Assistant IA",
   "greeting": "Bonjour ! Décrivez la panne de votre équipement Appelia (démonstration fictive).",
+  "greetingProduction": "Bonjour ! Décrivez la panne de votre équipement.",
   "aiDisclosure": "Cette conversation est assistée par une intelligence artificielle. Toute décision de garantie reste soumise à validation humaine.",
   "identifiedCreated": "J'ai identifié {{equipment}} et créé le dossier de garantie.",
   "equipmentQuestion": "Quel équipement est concerné ?",

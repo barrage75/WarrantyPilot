@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from fnmatch import fnmatchcase
@@ -109,7 +111,7 @@ class DeterministicRulesEngine:
         self,
         today: date | Callable[[], date],
         *,
-        portal_url: str = "http://127.0.0.1:8100/support",
+        portal_url: str | None = "http://127.0.0.1:8100/support",
         company_name: str | None = "Appelia",
         classifier: KeywordIncidentClassifier | None = None,
     ) -> None:
@@ -117,6 +119,11 @@ class DeterministicRulesEngine:
         self.portal_url = portal_url
         self.company_name = company_name
         self.classifier = classifier
+
+    def for_workspace(self, company_name: str) -> DeterministicRulesEngine:
+        return DeterministicRulesEngine(
+            self.today, portal_url=None, company_name=company_name, classifier=self.classifier
+        )
 
     def evaluate(
         self,

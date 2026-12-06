@@ -24,6 +24,7 @@ const PurchaseGuard = lazy(() => import("./pages/PurchaseGuard"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Demo = lazy(() => import("./pages/Demo"));
 const Journal = lazy(() => import("./pages/Journal"));
+const Account = lazy(() => import("./pages/Account"));
 const pages = [
  ["home", "/", HomeIcon], ["parc", "/parc", Laptop], ["cases", "/cases", Folder],
  ["chat", "/chat", MessageSquareWarning], ["documents", "/documents", FileText],
@@ -45,6 +46,7 @@ function UserMenu() {
   </Button></Popover.Trigger>
   <Popover.Portal><Popover.Content align="end" sideOffset={10} className="z-50 w-[min(22rem,calc(100vw-2rem))] space-y-4 rounded-[20px] border border-line bg-surface p-5 text-ink shadow-[0_1px_2px_rgba(15,27,61,.04),0_6px_24px_rgba(37,99,235,.06)] outline-none">
    <SessionBadge/>
+   {user?.workspace && <Link className="block text-sm font-medium text-accent underline underline-offset-4" to="/account">{t("workspace:title")}</Link>}
    <span className="flex items-center gap-2 text-sm" role="status"><ShieldCheck size={18}/>{t("journal")} · {journal.isError ? t("unknown") : journal.data ? t(journal.data.ok ? "intact" : "broken") : t("loading")}</span>
    <label className="flex items-center justify-between gap-3 text-sm">{t("language")} <select className="rounded-2xl border border-line bg-surface px-3 py-2" value={i18n.language} onChange={event => void i18n.changeLanguage(event.target.value)}><option value="fr">{t("fr")}</option><option value="en">{t("en")}</option></select></label>
    <div className="flex items-center justify-between gap-3">
@@ -59,13 +61,13 @@ export default function App() {
 }
 function Shell() {
  const { t } = useTranslation();
- const { isAdmin } = useOperator();
- const navItems = pages.filter(([, path]) => isAdmin || !adminPages.has(path)).map(([ns, path, icon]) => ({ to: path, end: path === "/", icon, label: t(ns + ":title") }));
+ const { isAdmin, user } = useOperator();
+ const navItems = pages.filter(([, path]) => (!user?.workspace || path !== "/demo") && (isAdmin || !adminPages.has(path))).map(([ns, path, icon]) => ({ to: path, end: path === "/", icon, label: t(ns + ":title") }));
  return <BrowserRouter><div className="min-h-screen min-w-0 bg-canvas">
  <header className="relative z-30 flex flex-wrap items-center gap-x-3 gap-y-4 border-b border-line bg-surface px-4 py-3 sm:px-6 lg:fixed lg:inset-y-0 lg:left-0 lg:w-[264px] lg:flex-col lg:items-stretch lg:gap-8 lg:border-b-0 lg:border-r lg:px-6 lg:py-7">
   <Link to="/" className="flex min-w-0 flex-col items-start gap-1">
    <img src={horizontalLogo} alt={t("product")} className="h-7 w-auto"/>
-   <span className="hidden max-w-[190px] text-xs leading-snug text-muted sm:block">{t("tagline")}</span>
+   <span className="hidden max-w-[190px] break-words text-xs leading-snug text-muted sm:block">{user?.workspace ?? t("tagline")}</span>
   </Link>
   <div className="ml-auto flex shrink-0 items-center gap-2 lg:fixed lg:right-8 lg:top-4 lg:bg-surface">
    <CommandPalette/><NotificationBell/><UserMenu/>
@@ -76,6 +78,8 @@ function Shell() {
  <main className="mx-auto max-w-[1280px] min-w-0 px-4 pb-10 pt-6 sm:px-6 lg:ml-[264px] lg:px-10 lg:pt-24"><Suspense fallback={<p role="status">{t("loading")}</p>}><Routes>
  <Route path="/" element={<Home/>}/><Route path="/parc" element={<Parc/>}/><Route path="/cases" element={<CasesPage/>}/><Route path="/cases/:id" element={<CaseDetail/>}/>
  <Route path="/chat" element={<Chat/>}/><Route path="/documents" element={<Documents/>}/><Route path="/dashboard" element={<Dashboard/>}/><Route path="/purchase-guard" element={<PurchaseGuard/>}/>
- {isAdmin && <><Route path="/settings" element={<Settings/>}/><Route path="/demo" element={<Demo/>}/></>}<Route path="/journal" element={<Journal/>}/>
+ {isAdmin && <Route path="/settings" element={<Settings/>}/>}
+ {isAdmin && !user?.workspace && <Route path="/demo" element={<Demo/>}/>}
+ {user?.workspace && <Route path="/account" element={<Account/>}/>}<Route path="/journal" element={<Journal/>}/>
  <Route path="*" element={<h1>{t("notFound")}</h1>}/></Routes></Suspense></main><Toaster richColors/></div></BrowserRouter>;
 }

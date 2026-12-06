@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.contracts.enums import DocumentSource, EventType
 from app.core.journal import append_event
-from app.core.tables import cases, events, people
+from app.core.tables import accounts, cases, events, people
+from app.core.workspace import DEMO_DOMAIN, company_identity
 from app.intake.chat_bridge import create_failure
 from app.intake.classifier import Classifier
 from app.intake.documents import DocumentIntake, InvalidDocument, inspect_document_async
@@ -40,6 +41,12 @@ class IntakeService:
     ) -> dict[str, object]:
         results: list[dict[str, object]] = []
         case_ids: set[str] = set()
+        production = orchestrator is not None and orchestrator.app_settings.is_production
+        domain = (
+            company_identity(session, orchestrator.app_settings).email_domain
+            if orchestrator is not None and production
+            else DEMO_DOMAIN
+        )
         # The repository's SQLite engine starts BEGIN IMMEDIATE on first use.
         # Receipt and all domain changes commit together, serializing other pollers.
         session.connection()
@@ -70,7 +77,7 @@ class IntakeService:
             result = (
                 {"state": "ignored", "reason": "invalid_message_id"}
                 if not message_id
-                else await self._process(session, message)
+                else await self._process(session, message, domain=domain, production=production)
             )
             append_event(
                 session,
@@ -110,7 +117,14 @@ class IntakeService:
                         result["verdict"] = case.verdict.value.value
         return {"messages": results}
 
-    async def _process(self, session: Session, message: EmailMessage) -> dict[str, object]:
+    async def _process(
+        self, session: Session, message: EmailMessage, *, domain: str, production: bool
+    ) -> dict[str, object]:
+        addresses = getaddresses([str(header) for header in message.get_all("From", [])])
+        sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
+        accepted_domain = sender.rpartition("@")[2] == domain
+        if production and not accepted_domain:
+            return {"state": "ignored", "reason": "unknown_sender"}
         bodies: list[str] = [str(message.get("Subject", ""))]
         attachments: list[tuple[str, bytes, tuple[str, str, bool]]] = []
         rejected: list[str] = []
@@ -151,15 +165,14 @@ class IntakeService:
             return {"state": "invoice", "documents": documents, "rejected": rejected}
         if classification.kind != "failure":
             return {"state": "ignored", "reason": "other", "rejected": rejected}
-        addresses = getaddresses([str(header) for header in message.get_all("From", [])])
-        if len(addresses) != 1:
+        if not accepted_domain:
             return {"state": "ignored", "reason": "unknown_sender"}
-        sender = addresses[0][1].casefold()
-        if sender.rpartition("@")[2] != "appelia.example":
-            return {"state": "ignored", "reason": "unknown_sender"}
-        matches = session.execute(
-            select(people.c.id).where(func.lower(people.c.email) == sender)
-        ).all()
+        query = select(people.c.id).where(func.lower(people.c.email) == sender)
+        if production:
+            query = query.join(accounts, accounts.c.person_id == people.c.id).where(
+                accounts.c.active.is_(True)
+            )
+        matches = session.execute(query).all()
         if len(matches) != 1:
             return {"state": "ignored", "reason": "unknown_sender"}
         result = await create_failure(session, UUID(matches[0].id), text, self.inbox)

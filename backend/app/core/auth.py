@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.contracts.models import utc_now
 from app.core.settings import AppSettings
-from app.core.tables import auth_sessions, people
+from app.core.tables import accounts, auth_sessions, people
 
 AccessRole = Literal["admin", "operator"]
 SESSION_COOKIE = "wp_session"
@@ -41,6 +41,8 @@ def hash_token(token: str) -> str:
 
 
 def password_matches(candidate: str, settings: AppSettings) -> bool:
+    if settings.is_production:
+        return False
     if settings.environment == "dev" and settings.demo_mode and settings.demo_any_password:
         return True
     expected = settings.active_demo_password()
@@ -88,8 +90,9 @@ def resolve_session(
     token: str,
     *,
     now: datetime | None = None,
+    production: bool = False,
 ) -> Operator | None:
-    row = session.execute(
+    query = (
         select(
             auth_sessions.c.person_id,
             auth_sessions.c.role,
@@ -99,7 +102,12 @@ def resolve_session(
         )
         .join(people, people.c.id == auth_sessions.c.person_id)
         .where(auth_sessions.c.token_hash == hash_token(token))
-    ).first()
+    )
+    if production:
+        query = query.join(accounts, accounts.c.person_id == people.c.id).where(
+            accounts.c.active.is_(True)
+        )
+    row = session.execute(query).first()
     if row is None:
         return None
     if datetime.fromisoformat(str(row.expires_at)) <= (now or utc_now()):

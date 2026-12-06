@@ -29,7 +29,9 @@ class Inbox(Protocol):
 class MaildirInbox:
     badge = RealityBadge.REPRODUCTION
 
-    def __init__(self, path: Path = Path("runtime/inbox")) -> None:
+    def __init__(self, path: Path = Path("runtime/inbox"), *, production: bool = False) -> None:
+        if production:
+            self.badge = RealityBadge.REAL
         for folder in ("cur", "new", "tmp"):
             (path / folder).mkdir(parents=True, exist_ok=True)
         self.maildir = mailbox.Maildir(str(path), create=True)
