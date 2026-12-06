@@ -18,20 +18,20 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_session, require_session
+from app.api.dependencies import get_app_settings, get_session, require_admin, require_session
 from app.api.routers.intake import get_intake
 from app.contracts.enums import EventType, FactSource, VerdictValue
 from app.core import tables
 from app.core.auth import Operator
 from app.core.journal import append_event
+from app.core.settings import AppSettings
 from app.core.warranty import inventory_verdict, rules_engine, stored_inventory
+from app.core.workspace import Workspace, read_workspace
 from app.ingestion.local_ocr import LOW_CONFIDENCE_THRESHOLD, get_ocr_status
 from app.ingestion.tabular import (
-    EQUIPMENT_CSV_TEMPLATE,
     EQUIPMENT_FIELDS,
     EQUIPMENT_REQUIRED,
     MAX_TABULAR_BYTES,
-    PEOPLE_CSV_TEMPLATE,
     PEOPLE_FIELDS,
     PEOPLE_REQUIRED,
     ImportKind,
@@ -41,9 +41,11 @@ from app.ingestion.tabular import (
     parse_tabular_file,
     preview_equipment_import,
     preview_people_import,
+    render_csv_template,
     suggest_mapping,
 )
 from app.intake.documents import MAX_DOCUMENT_BYTES, InvalidDocument
+from app.rules import DEFAULT_RULES_DIR, load_rules
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/import", tags=["import"])
@@ -353,14 +355,30 @@ def _load_document_review_facts(session: Session, document_id: str) -> list[Fact
     return items
 
 
+def _require_workspace_ready(session: Session, app_settings: AppSettings) -> Workspace | None:
+    if not app_settings.is_production:
+        return None
+    configured = read_workspace(session)
+    if configured is None:
+        raise HTTPException(status_code=409, detail="Workspace setup required")
+    return configured
+
+
 @router.get("/ocr/status", response_model=OcrStatusResponse)
-def ocr_status() -> OcrStatusResponse:
+def ocr_status(_operator: Operator = Depends(require_session)) -> OcrStatusResponse:
     return OcrStatusResponse.model_validate(get_ocr_status().to_dict())
 
 
 @router.get("/templates/{kind}")
-def download_template(kind: ImportKind) -> Response:
-    content = EQUIPMENT_CSV_TEMPLATE if kind == "equipment" else PEOPLE_CSV_TEMPLATE
+def download_template(
+    kind: ImportKind,
+    session: Session = Depends(get_session),
+    app_settings: AppSettings = Depends(get_app_settings),
+    _operator: Operator = Depends(require_session),
+) -> Response:
+    configured = _require_workspace_ready(session, app_settings)
+    email_domain = configured.email_domain if configured is not None else "entreprise.fr"
+    content = render_csv_template(kind, email_domain=email_domain)
     filename = "modele_parc.csv" if kind == "equipment" else "modele_personnes.csv"
     return Response(
         content="\ufeff" + content,
@@ -372,8 +390,11 @@ def download_template(kind: ImportKind) -> Response:
 @router.post("/parse", response_model=ParseTabularResponse)
 async def parse_tabular(
     request: Request,
-    _operator: Operator = Depends(require_session),
+    session: Session = Depends(get_session),
+    app_settings: AppSettings = Depends(get_app_settings),
+    _operator: Operator = Depends(require_admin),
 ) -> ParseTabularResponse:
+    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
@@ -399,8 +420,10 @@ async def parse_tabular(
 async def preview_tabular(
     request: Request,
     session: Session = Depends(get_session),
-    _operator: Operator = Depends(require_session),
+    app_settings: AppSettings = Depends(get_app_settings),
+    _operator: Operator = Depends(require_admin),
 ) -> ImportPreviewResponse:
+    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
@@ -441,8 +464,10 @@ async def preview_tabular(
 async def commit_tabular(
     request: Request,
     session: Session = Depends(get_session),
-    _operator: Operator = Depends(require_session),
+    app_settings: AppSettings = Depends(get_app_settings),
+    _operator: Operator = Depends(require_admin),
 ) -> ImportReportResponse:
+    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
@@ -458,8 +483,8 @@ async def commit_tabular(
         mapping = suggest_mapping(kind, table.headers)
     try:
         if kind == "equipment":
-            engine = rules_engine(request.app)
-            rules = request.app.state.services.get("rules", [])
+            engine = rules_engine(request.app, session=session)
+            rules = request.app.state.services.get("rules") or load_rules(DEFAULT_RULES_DIR)
             report = commit_equipment_import(
                 session, clean_name, table, mapping, rules_engine=engine, rules=rules
             )
@@ -638,8 +663,8 @@ def link_document_to_equipment(
     target = next((item for item in all_equipment if str(item.id) == body.equipment_id), None)
     if target is None:
         raise HTTPException(status_code=404, detail="Équipement introuvable")
-    engine = rules_engine(request.app)
-    rules = request.app.state.services.get("rules", [])
+    engine = rules_engine(request.app, session=session)
+    rules = request.app.state.services.get("rules") or load_rules(DEFAULT_RULES_DIR)
     verdict, dates = inventory_verdict(
         engine, target, facts_by_eq.get(target.id, []), rules, rights
     )

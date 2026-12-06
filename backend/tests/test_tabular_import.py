@@ -212,3 +212,37 @@ def test_csv_templates_are_parseable() -> None:
     ppl = parse_tabular_file("modele_personnes.csv", PEOPLE_CSV_TEMPLATE.encode("utf-8"))
     assert len(eq.rows) >= 1
     assert len(ppl.rows) >= 1
+
+
+def test_manufacturer_aliases_canonicalized_on_import(tmp_path: Path) -> None:
+    from app.ingestion.tabular import canonicalize_manufacturer_brand
+
+    brand_hp, mfg_hp = canonicalize_manufacturer_brand("Hewlett-Packard")
+    assert brand_hp == "HP"
+    assert mfg_hp == "hp"
+
+    brand_poly, mfg_poly = canonicalize_manufacturer_brand("Plantronics")
+    assert brand_poly == "Poly"
+    assert mfg_poly == "poly"
+
+    brand_dell, mfg_dell = canonicalize_manufacturer_brand("Dell Technologies")
+    assert brand_dell == "Dell"
+    assert mfg_dell == "dell"
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'mfg.db'}")
+    create_schema(engine)
+    csv_data = (
+        b"marque;modele;numero_de_serie;date_achat\n"
+        b"Hewlett-Packard;EliteBook 840 G10;HP-ALIAS-1;2026-01-15\n"
+        b"Plantronics;Voyager Focus 2;POLY-ALIAS-1;2026-01-15\n"
+    )
+    table = parse_tabular_file("mfg.csv", csv_data)
+    mapping = suggest_mapping("equipment", table.headers)
+    session_factory = make_session_factory(engine)
+    with session_factory() as session:
+        preview = preview_equipment_import(session, table, mapping)
+    assert preview.valid_count == 2
+    assert preview.rows[0].data["brand"] == "HP"
+    assert preview.rows[0].data["manufacturer_id"] == "hp"
+    assert preview.rows[1].data["brand"] == "Poly"
+    assert preview.rows[1].data["manufacturer_id"] == "poly"

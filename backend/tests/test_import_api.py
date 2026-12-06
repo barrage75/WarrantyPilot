@@ -268,3 +268,108 @@ def test_batch_rejects_zip_path_traversal(tmp_path: Path) -> None:
             files=[("files", ("bad.zip", zip_buf.getvalue(), "application/zip"))],
         )
         assert resp.status_code == 400
+
+
+def test_production_workspace_import_rbac_and_manufacturers(tmp_path: Path) -> None:
+    db_path = tmp_path / "prod.db"
+    engine = make_engine(f"sqlite:///{db_path}")
+    create_schema(engine)
+    setup_key = "a" * 64
+    app_settings = AppSettings(
+        mode="production",
+        environment="production",
+        database_url=f"sqlite:///{db_path}",
+        storage_dir=tmp_path / "store",
+        journal_anchor_key="b" * 64,
+        setup_key=setup_key,
+        trusted_hosts=["testserver"],
+        cors_origins=["https://testserver"],
+    )
+    app = create_app(app_settings=app_settings, app_engine=engine)
+    admin_password = "OrionAdminPassword2026!"
+    op_password = "OrionOperatorPass2026!"
+
+    with TestClient(app, base_url="https://testserver") as admin:
+        setup = admin.post(
+            "/api/auth/workspace",
+            json={
+                "setup_key": setup_key,
+                "company_name": "Atelier Orion",
+                "email_domain": "orion.fr",
+                "name": "Claire Orion",
+                "email": "claire@orion.fr",
+                "password": admin_password,
+            },
+        )
+        assert setup.status_code == 201
+
+        # Template uses the production company's email domain, never Appelia
+        tpl = admin.get("/api/import/templates/people")
+        assert tpl.status_code == 200
+        assert "orion.fr" in tpl.text
+        assert "appelia" not in tpl.text.casefold()
+
+        # Admin creates an operator account
+        op_res = admin.post(
+            "/api/auth/users",
+            json={
+                "name": "Luc Operateur",
+                "email": "luc@orion.fr",
+                "password": op_password,
+                "role": "operator",
+            },
+        )
+        assert op_res.status_code == 201
+
+        # Admin imports people & equipment with a #90 manufacturer alias
+        ppl_csv = b"nom;email;service;site\nNina Vega;nina@orion.fr;IT;Lyon\n"
+        r_ppl = admin.post(
+            "/api/import/commit",
+            files={"file": ("people.csv", ppl_csv, "text/csv")},
+            data={"kind": "people", "mapping": json.dumps({})},
+        )
+        assert r_ppl.status_code == 200
+        assert r_ppl.json()["created"] == 1
+
+        eq_csv = (
+            b"marque;modele;numero_de_serie;date_achat;utilisateur\n"
+            b"Hewlett-Packard;EliteBook 840 G10;ORION-HP-001;2026-01-15;nina@orion.fr\n"
+        )
+        r_eq = admin.post(
+            "/api/import/commit",
+            files={"file": ("fleet.csv", eq_csv, "text/csv")},
+            data={"kind": "equipment", "mapping": json.dumps({})},
+        )
+        assert r_eq.status_code == 200
+        body = r_eq.json()
+        assert body["created"] == 1
+        assert body["rows"][0]["data"]["brand"] == "HP"
+
+        # Equipment endpoint lists only the company's imported equipment (zero Appelia data)
+        overview = admin.get("/api/equipment")
+        assert overview.status_code == 200
+        items = overview.json()
+        assert len(items) == 1
+        assert items[0]["brand"] == "HP"
+        assert items[0]["serial"] == "ORION-HP-001"
+        assert "appelia" not in overview.text.casefold()
+
+        # Operator is rejected (403) on fleet/people bulk import endpoints
+        with TestClient(app, base_url="https://testserver") as operator:
+            sign_in = operator.post(
+                "/api/auth/sign-in",
+                json={"email": "luc@orion.fr", "password": op_password},
+            )
+            assert sign_in.status_code == 200
+            r_parse = operator.post(
+                "/api/import/parse",
+                files={"file": ("fleet.csv", eq_csv, "text/csv")},
+                data={"kind": "equipment"},
+            )
+            assert r_parse.status_code == 403
+            r_commit = operator.post(
+                "/api/import/commit",
+                files={"file": ("fleet.csv", eq_csv, "text/csv")},
+                data={"kind": "equipment", "mapping": json.dumps({})},
+            )
+            assert r_commit.status_code == 403

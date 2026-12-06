@@ -11,9 +11,11 @@ from __future__ import annotations
 import csv
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from functools import lru_cache
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any, Literal
@@ -29,6 +31,7 @@ from app.contracts.models import Equipment, Fact, Person, Provenance, Rule
 from app.core import tables
 from app.core.warranty import inventory_verdict, stored_inventory
 from app.ingestion.controls.duplicates import normalize
+from app.rules.catalogue import Manufacturer, contains, label, load_catalogue
 
 MAX_TABULAR_BYTES = 10 * 1024 * 1024
 MAX_TABULAR_ROWS = 5000
@@ -198,6 +201,40 @@ PEOPLE_CSV_TEMPLATE = (
     "Alice Martin;alice.martin@entreprise.fr;Informatique;Paris\n"
     "Bob Durand;bob.durand@entreprise.fr;Commercial;Lyon\n"
 )
+
+
+def render_csv_template(kind: ImportKind, *, email_domain: str = "entreprise.fr") -> str:
+    template = EQUIPMENT_CSV_TEMPLATE if kind == "equipment" else PEOPLE_CSV_TEMPLATE
+    domain = email_domain.strip().casefold() or "entreprise.fr"
+    return template.replace("entreprise.fr", domain)
+
+
+@lru_cache(maxsize=1)
+def _default_catalogue() -> tuple[Manufacturer, ...]:
+    return tuple(load_catalogue())
+
+
+def canonicalize_manufacturer_brand(
+    brand: str,
+    catalogue: Sequence[Manufacturer] | None = None,
+) -> tuple[str, str | None]:
+    """Resolve a brand or manufacturer alias from the catalogue to its canonical brand."""
+    cleaned = brand.strip()
+    if not cleaned:
+        return "", None
+    target = label(cleaned)
+    entries = _default_catalogue() if catalogue is None else catalogue
+    for entry in entries:
+        if target == label(entry.brand) or any(target == label(alias) for alias in entry.aliases):
+            return entry.brand, entry.id
+    token_matches = [
+        entry
+        for entry in entries
+        if len(label(entry.brand)) >= 3 and contains(cleaned, entry.brand)
+    ]
+    if len(token_matches) == 1:
+        return token_matches[0].brand, token_matches[0].id
+    return cleaned, None
 
 
 class TabularImportError(ValueError):
@@ -452,8 +489,11 @@ def preview_equipment_import(
         brand = values.get("brand", "")
         model = values.get("model", "")
         serial = values.get("serial", "")
+        manufacturer_id: str | None = None
         if not brand:
             errors.append("Marque manquante")
+        else:
+            brand, manufacturer_id = canonicalize_manufacturer_brand(brand)
         if not model:
             errors.append("Modèle manquant")
         if not serial:
@@ -501,6 +541,7 @@ def preview_equipment_import(
         norm_serial = normalize(serial) if serial else ""
         parsed_data: dict[str, Any] = {
             "brand": brand,
+            "manufacturer_id": manufacturer_id,
             "model": model,
             "serial": serial,
             "category": _normalize_category(values.get("category", "")),
