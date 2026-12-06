@@ -9,6 +9,7 @@ dependencies = [
     "cryptography>=45",
     "factur-x>=7.9",
     "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
     "lxml>=6.1.3",
     "mistralai>=3.7.0",
     "openpyxl>=3.1,<4",
@@ -29,7 +30,6 @@ dependencies = [
 [dependency-groups]
 dev = [
     "aiosmtpd>=1.4.6,<2",
-    "httpx>=0.28,<1",
     "mypy>=1.14,<2",
     "pytest>=9.0.3,<10",
     "pytest-asyncio>=1.3,<2",
