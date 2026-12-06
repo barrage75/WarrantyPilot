@@ -7,6 +7,7 @@
   "aiDisclosure": "Cette conversation est assistée par une intelligence artificielle. Toute décision de garantie reste soumise à validation humaine.",
   "identifiedCreated": "J'ai identifié {{equipment}} et créé le dossier de garantie.",
   "equipmentQuestion": "Quel équipement est concerné ?",
+  "serialQuestion": "Quel est le numéro de série de l’équipement concerné ?",
   "equipment": "Équipement identifié : {{equipment}}",
   "clarification": "Question de clarification",
   "viewCase": "Ouvrir le dossier créé #{{id}}",

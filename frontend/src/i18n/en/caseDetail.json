@@ -163,6 +163,7 @@
   "screenshotAlt": "Browser step screenshot",
   "expandScreenshot": "Enlarge screenshot",
   "dellCase": "Dell case number: {{number}}",
+  "browserStepJournalError": "Dell accepted the case, but a step could not be saved in the journal.",
   "result": "Result",
   "proofLabel": "Proof",
   "equipmentLabel": "Equipment",

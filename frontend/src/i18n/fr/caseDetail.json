@@ -163,6 +163,7 @@
   "screenshotAlt": "Capture de l’étape navigateur",
   "expandScreenshot": "Agrandir la capture",
   "dellCase": "Numéro de dossier Dell : {{number}}",
+  "browserStepJournalError": "Dell a accepté le dossier, mais une étape n’a pas pu être enregistrée dans le journal.",
   "result": "Résultat",
   "proofLabel": "Preuve",
   "equipmentLabel": "Équipement",
