@@ -8,6 +8,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import quote
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -42,6 +43,7 @@ from app.api.routers import (
     intake,
     journal,
     mailbox,
+    manufacturer_warranty,
     manufacturers,
     notifications,
     overview,
@@ -56,6 +58,7 @@ from app.contracts.enums import ActionResultStatus, Channel, EventType
 from app.contracts.models import Case
 from app.core.db import SessionLocal, create_schema, engine, make_session_factory
 from app.core.journal import append_event, configure_journal_key
+from app.core.manufacturer_warranty import ManufacturerWarranty
 from app.core.settings import AppSettings, assert_secure_configuration, get_settings
 from app.core.status import recover_interrupted_sends
 from app.core.tables import action_results, actions, events
@@ -251,16 +254,20 @@ def create_app(
             task = asyncio.create_task(
                 _periodic_followup(application, active_settings.followup_interval_s)
             )
-        try:
-            yield
-        finally:
-            for background in (mail_task, task):
-                if background is not None:
-                    background.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await background
-            if app_engine is None:
-                active_engine.dispose()
+        with httpx.Client(timeout=8.0, trust_env=False) as warranty_client:
+            application.state.manufacturer_warranty = ManufacturerWarranty(
+                active_settings, warranty_client
+            )
+            try:
+                yield
+            finally:
+                for background in (mail_task, task):
+                    if background is not None:
+                        background.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await background
+                if app_engine is None:
+                    active_engine.dispose()
 
     configured_settings = app_settings or get_settings()
     assert_secure_configuration(configured_settings)
@@ -309,6 +316,7 @@ def create_app(
     for api_router in (
         overview.router,
         imports.router,
+        manufacturer_warranty.router,
         manufacturers.router,
         intake.router,
         cases.router,

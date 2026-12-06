@@ -197,6 +197,436 @@
         }
       }
     },
+    "/api/import/ocr/status": {
+      "get": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Ocr Status",
+        "operationId": "ocr_status_api_import_ocr_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OcrStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/templates/{kind}": {
+      "get": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Download Template",
+        "operationId": "download_template_api_import_templates__kind__get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "equipment",
+                "people"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/parse": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Parse Tabular",
+        "operationId": "parse_tabular_api_import_parse_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParseTabularResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/preview": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Preview Tabular",
+        "operationId": "preview_tabular_api_import_preview_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/commit": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Commit Tabular",
+        "operationId": "commit_tabular_api_import_commit_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReportResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/invoices/batch": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Start Invoice Batch",
+        "operationId": "start_invoice_batch_api_import_invoices_batch_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStartResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/invoices/batch/{batch_id}": {
+      "get": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Get Invoice Batch",
+        "operationId": "get_invoice_batch_api_import_invoices_batch__batch_id__get",
+        "parameters": [
+          {
+            "name": "batch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Batch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStatusResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/documents/{document_id}/link": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Link Document To Equipment",
+        "operationId": "link_document_to_equipment_api_import_documents__document_id__link_post",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkDocumentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkDocumentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/facts/{fact_id}/confirm": {
+      "post": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Confirm Fact",
+        "operationId": "confirm_fact_api_import_facts__fact_id__confirm_post",
+        "parameters": [
+          {
+            "name": "fact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Fact Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmFactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmFactResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/import/documents/{document_id}/review": {
+      "get": {
+        "tags": [
+          "import"
+        ],
+        "summary": "Get Document Review",
+        "operationId": "get_document_review_api_import_documents__document_id__review_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/equipment/{equipment_id}/manufacturer-warranty": {
+      "get": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Get Manufacturer Warranty",
+        "operationId": "get_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_get",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "equipment"
+        ],
+        "summary": "Check Manufacturer Warranty",
+        "operationId": "check_manufacturer_warranty_api_equipment__equipment_id__manufacturer_warranty_post",
+        "parameters": [
+          {
+            "name": "equipment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Equipment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Manufacturer verification unavailable for this equipment"
+          },
+          "429": {
+            "description": "Rate limit; see the Retry-After header"
+          },
+          "502": {
+            "description": "Manufacturer request failed"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/manufacturers": {
       "get": {
         "tags": [
@@ -1574,7 +2004,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TestResult"
+                  "$ref": "#/components/schemas/app__api__routers__mailbox__TestResult"
                 }
               }
             }
@@ -1708,6 +2138,79 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Settings-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/ai": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Engine Status",
+        "operationId": "engine_status_api_settings_ai_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EngineStatus"
+                  },
+                  "type": "array",
+                  "title": "Response Engine Status Api Settings Ai Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/ai/{engine}/test": {
+      "post": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "Test Engine",
+        "operationId": "test_engine_api_settings_ai__engine__test_post",
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "ocr",
+                "classification",
+                "chat",
+                "hcompany"
+              ],
+              "type": "string",
+              "title": "Engine"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__api__routers__ai_settings__TestResult"
                 }
               }
             }
@@ -1931,6 +2434,283 @@
           "name"
         ],
         "title": "Assignee"
+      },
+      "Availability": {
+        "type": "string",
+        "enum": [
+          "available",
+          "not_configured",
+          "unavailable",
+          "unsupported",
+          "serial_missing"
+        ],
+        "title": "Availability"
+      },
+      "BatchItemResult": {
+        "properties": {
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "extracted",
+              "pending_extraction",
+              "quarantined",
+              "duplicate",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "title": "Duplicate",
+            "default": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ocr_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Engine"
+          },
+          "facts_count": {
+            "type": "integer",
+            "title": "Facts Count",
+            "default": 0
+          },
+          "link_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Status"
+          },
+          "link_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Reason"
+          },
+          "equipment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment Id"
+          },
+          "candidate_equipment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Candidate Equipment Ids"
+          },
+          "low_confidence_facts": {
+            "items": {
+              "$ref": "#/components/schemas/FactReviewItem"
+            },
+            "type": "array",
+            "title": "Low Confidence Facts"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filename",
+          "status"
+        ],
+        "title": "BatchItemResult"
+      },
+      "BatchStartResponse": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "total"
+        ],
+        "title": "BatchStartResponse"
+      },
+      "BatchStatusResponse": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchItemResult"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "status",
+          "total",
+          "done",
+          "progress",
+          "items"
+        ],
+        "title": "BatchStatusResponse"
+      },
+      "Capability": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Availability"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "manual_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manual Url"
+          },
+          "missing_variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Variables",
+            "default": []
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "prerequisites": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prerequisites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "Capability"
       },
       "Case": {
         "properties": {
@@ -2346,6 +3126,63 @@
         "type": "object",
         "title": "ChecklistStepUpdate"
       },
+      "Comparison": {
+        "type": "string",
+        "enum": [
+          "match",
+          "mismatch",
+          "local_missing",
+          "manufacturer_missing"
+        ],
+        "title": "Comparison"
+      },
+      "ConfirmFactRequest": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "title": "ConfirmFactRequest"
+      },
+      "ConfirmFactResponse": {
+        "properties": {
+          "fact_id": {
+            "type": "string",
+            "title": "Fact Id"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact_id",
+          "field",
+          "value",
+          "confidence",
+          "source"
+        ],
+        "title": "ConfirmFactResponse"
+      },
       "ConnectionResult": {
         "properties": {
           "ok": {
@@ -2601,6 +3438,55 @@
         ],
         "title": "DocumentPage"
       },
+      "DocumentReviewResponse": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "equipment_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Equipment Id"
+          },
+          "link_status": {
+            "type": "string",
+            "title": "Link Status"
+          },
+          "candidate_equipment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Candidate Equipment Ids"
+          },
+          "ocr_engine": {
+            "type": "string",
+            "title": "Ocr Engine",
+            "default": "none"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/FactReviewItem"
+            },
+            "type": "array",
+            "title": "Facts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "link_status",
+          "facts"
+        ],
+        "title": "DocumentReviewResponse"
+      },
       "DocumentSource": {
         "type": "string",
         "enum": [
@@ -2650,6 +3536,42 @@
           "username"
         ],
         "title": "Endpoint"
+      },
+      "EngineStatus": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "ocr",
+              "classification",
+              "chat",
+              "hcompany"
+            ],
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "configured",
+              "missing_key",
+              "production_only",
+              "demo_only",
+              "not_selected"
+            ],
+            "title": "State"
+          },
+          "can_test": {
+            "type": "boolean",
+            "title": "Can Test"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "can_test"
+        ],
+        "title": "EngineStatus"
       },
       "Equipment": {
         "properties": {
@@ -3008,6 +3930,59 @@
         ],
         "title": "ExpiringRight"
       },
+      "FactReviewItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "confidence": {
+            "type": "number",
+            "title": "Confidence"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "excerpt": {
+            "type": "string",
+            "title": "Excerpt",
+            "default": ""
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "title": "Needs Confirmation",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "field",
+          "value",
+          "confidence",
+          "source"
+        ],
+        "title": "FactReviewItem"
+      },
       "FakeCaseRequest": {
         "properties": {
           "description": {
@@ -3075,6 +4050,168 @@
         "additionalProperties": false,
         "type": "object",
         "title": "HumanActionRequest"
+      },
+      "ImportPreviewResponse": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "people"
+            ],
+            "title": "Kind"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "valid_count": {
+            "type": "integer",
+            "title": "Valid Count"
+          },
+          "duplicate_count": {
+            "type": "integer",
+            "title": "Duplicate Count"
+          },
+          "error_count": {
+            "type": "integer",
+            "title": "Error Count"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewRowResponse"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "total_rows",
+          "valid_count",
+          "duplicate_count",
+          "error_count",
+          "rows"
+        ],
+        "title": "ImportPreviewResponse"
+      },
+      "ImportReportResponse": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "people"
+            ],
+            "title": "Kind"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "created": {
+            "type": "integer",
+            "title": "Created"
+          },
+          "duplicates": {
+            "type": "integer",
+            "title": "Duplicates"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors"
+          },
+          "created_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Created Ids"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewRowResponse"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "warranty_summary": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Warranty Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "total_rows",
+          "created",
+          "duplicates",
+          "errors",
+          "created_ids",
+          "rows"
+        ],
+        "title": "ImportReportResponse"
+      },
+      "LinkDocumentRequest": {
+        "properties": {
+          "equipment_id": {
+            "type": "string",
+            "title": "Equipment Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipment_id"
+        ],
+        "title": "LinkDocumentRequest"
+      },
+      "LinkDocumentResponse": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "title": "Document Id"
+          },
+          "equipment_id": {
+            "type": "string",
+            "title": "Equipment Id"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictValue"
+          },
+          "warranty_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty End"
+          },
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "equipment_id",
+          "verdict"
+        ],
+        "title": "LinkDocumentResponse"
       },
       "LoginPerson": {
         "properties": {
@@ -3540,6 +4677,197 @@
         ],
         "title": "Notification"
       },
+      "Observation": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ObservationStatus"
+          },
+          "warranty_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty End"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "checked_at"
+        ],
+        "title": "Observation"
+      },
+      "ObservationStatus": {
+        "type": "string",
+        "enum": [
+          "covered",
+          "expired",
+          "not_covered",
+          "unknown",
+          "not_found",
+          "ambiguous"
+        ],
+        "title": "ObservationStatus"
+      },
+      "OcrStatusResponse": {
+        "properties": {
+          "tesseract_installed": {
+            "type": "boolean",
+            "title": "Tesseract Installed"
+          },
+          "tesseract_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tesseract Version"
+          },
+          "tesseract_languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tesseract Languages"
+          },
+          "fra_available": {
+            "type": "boolean",
+            "title": "Fra Available"
+          },
+          "eng_available": {
+            "type": "boolean",
+            "title": "Eng Available"
+          },
+          "mistral_configured": {
+            "type": "boolean",
+            "title": "Mistral Configured"
+          },
+          "ocrmypdf_installed": {
+            "type": "boolean",
+            "title": "Ocrmypdf Installed"
+          },
+          "active_engine": {
+            "type": "string",
+            "enum": [
+              "mistral",
+              "tesseract",
+              "none"
+            ],
+            "title": "Active Engine"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "fix_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix Hint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tesseract_installed",
+          "tesseract_version",
+          "tesseract_languages",
+          "fra_available",
+          "eng_available",
+          "mistral_configured",
+          "ocrmypdf_installed",
+          "active_engine",
+          "detail"
+        ],
+        "title": "OcrStatusResponse"
+      },
+      "ParseTabularResponse": {
+        "properties": {
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "equipment",
+              "people"
+            ],
+            "title": "Kind"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Headers"
+          },
+          "sample_rows": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Sample Rows"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "suggested_mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Suggested Mapping"
+          },
+          "target_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Target Fields"
+          },
+          "required_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filename",
+          "kind",
+          "headers",
+          "sample_rows",
+          "total_rows",
+          "suggested_mapping",
+          "target_fields",
+          "required_fields"
+        ],
+        "title": "ParseTabularResponse"
+      },
       "Person": {
         "properties": {
           "id": {
@@ -3622,6 +4950,51 @@
           "blocked"
         ],
         "title": "PolicyOutcome"
+      },
+      "PreviewRowResponse": {
+        "properties": {
+          "row_number": {
+            "type": "integer",
+            "title": "Row Number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "duplicate",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row_number",
+          "status",
+          "errors",
+          "warnings",
+          "data"
+        ],
+        "title": "PreviewRowResponse"
       },
       "Product": {
         "properties": {
@@ -3747,6 +5120,16 @@
           "excerpt"
         ],
         "title": "Provenance"
+      },
+      "Provider": {
+        "type": "string",
+        "enum": [
+          "dell",
+          "lenovo",
+          "hp",
+          "apple"
+        ],
+        "title": "Provider"
       },
       "PurchaseDecision": {
         "properties": {
@@ -4409,22 +5792,6 @@
         ],
         "title": "Terms"
       },
-      "TestResult": {
-        "properties": {
-          "smtp": {
-            "$ref": "#/components/schemas/ConnectionResult"
-          },
-          "imap": {
-            "$ref": "#/components/schemas/ConnectionResult"
-          }
-        },
-        "type": "object",
-        "required": [
-          "smtp",
-          "imap"
-        ],
-        "title": "TestResult"
-      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4593,6 +5960,103 @@
           "out_of_manufacturer"
         ],
         "title": "VerdictValue"
+      },
+      "WarrantyView": {
+        "properties": {
+          "capability": {
+            "$ref": "#/components/schemas/Capability"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/Comparison"
+          },
+          "local_warranty_end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Warranty End"
+          },
+          "days_delta": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Delta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capability",
+          "last_result",
+          "comparison",
+          "local_warranty_end",
+          "days_delta"
+        ],
+        "title": "WarrantyView"
+      },
+      "app__api__routers__ai_settings__TestResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "TestResult"
+      },
+      "app__api__routers__mailbox__TestResult": {
+        "properties": {
+          "smtp": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/ConnectionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "smtp",
+          "imap"
+        ],
+        "title": "TestResult"
       }
     }
   }

@@ -2,7 +2,7 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.contracts.enums import IncidentKind, IncidentReportedVia, PurchaseGuardState
@@ -39,13 +39,33 @@ def evaluate_equipment(
 
 def stored_inventory(
     session: Session,
+    equipment_id: UUID | None = None,
 ) -> tuple[list[Equipment], dict[UUID, list[Fact]], list[Right]]:
     """Load and index scoped evidence once, avoiding fleet scans per verdict."""
+    links_query = select(tables.equipment_documents)
+    facts_query = select(tables.facts)
+    equipment_query = select(tables.equipment)
+    if equipment_id is not None:
+        key = str(equipment_id)
+        links_query = links_query.where(tables.equipment_documents.c.equipment_id == key)
+        linked_documents = links_query.with_only_columns(tables.equipment_documents.c.document_id)
+        facts_query = facts_query.where(
+            or_(
+                tables.facts.c.equipment_id == key,
+                tables.facts.c.equipment_id.is_(None)
+                & or_(
+                    tables.facts.c.document_id.in_(linked_documents),
+                    tables.facts.c.document_id.is_(None)
+                    & tables.facts.c.provenance["document_id"].as_string().in_(linked_documents),
+                ),
+            )
+        )
+        equipment_query = equipment_query.where(tables.equipment.c.id == key)
     document_owners: dict[str, list[str]] = {}
-    for link in session.execute(select(tables.equipment_documents)):
+    for link in session.execute(links_query):
         document_owners.setdefault(link.document_id, []).append(link.equipment_id)
     scoped_facts: dict[UUID, list[Fact]] = {}
-    for row in session.execute(select(tables.facts)).mappings():
+    for row in session.execute(facts_query).mappings():
         fact = Fact.model_validate(dict(row))
         if fact.equipment_id is not None:
             scoped_facts.setdefault(fact.equipment_id, []).append(fact)
@@ -58,7 +78,7 @@ def stored_inventory(
     return (
         [
             Equipment.model_validate(dict(row))
-            for row in session.execute(select(tables.equipment)).mappings()
+            for row in session.execute(equipment_query).mappings()
         ],
         scoped_facts,
         [
