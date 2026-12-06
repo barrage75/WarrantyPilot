@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import re
 import unicodedata
+import zipfile
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -36,6 +37,9 @@ from app.rules.catalogue import Manufacturer, contains, label, load_catalogue
 
 MAX_TABULAR_BYTES = 10 * 1024 * 1024
 MAX_TABULAR_ROWS = 5000
+MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_XLSX_COMPRESSION_RATIO = 100
+MAX_XLSX_ENTRIES = 10_000
 
 ImportKind = Literal["equipment", "people"]
 
@@ -334,6 +338,23 @@ def _parse_csv(content: bytes) -> ParsedTable:
 
 def _parse_xlsx(content: bytes) -> ParsedTable:
     try:
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_XLSX_ENTRIES:
+                raise TabularImportError("Le fichier Excel contient trop d’éléments.", 413)
+            if sum(entry.file_size for entry in entries) > MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise TabularImportError("Le fichier Excel décompressé dépasse 50 Mo.", 413)
+            if any(
+                entry.file_size > 0
+                and (
+                    entry.compress_size == 0
+                    or entry.file_size > MAX_XLSX_COMPRESSION_RATIO * entry.compress_size
+                )
+                for entry in entries
+            ):
+                raise TabularImportError(
+                    "Le taux de compression du fichier Excel est excessif.", 413
+                )
         with closing(
             openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
         ) as workbook:

@@ -402,7 +402,7 @@ async def parse_tabular(
     kind = _parse_kind(fields.get("kind"))
     _part, filename, content = files[0]
     try:
-        table = parse_tabular_file(filename, content)
+        table = await asyncio.to_thread(parse_tabular_file, filename, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return ParseTabularResponse(
@@ -432,7 +432,7 @@ async def preview_tabular(
     mapping = _parse_mapping(fields.get("mapping"))
     _part, filename, content = files[0]
     try:
-        table = parse_tabular_file(filename, content)
+        table = await asyncio.to_thread(parse_tabular_file, filename, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     if not mapping:
@@ -477,7 +477,7 @@ async def commit_tabular(
     _part, filename, content = files[0]
     clean_name = Path(filename.replace("\\", "/")).name
     try:
-        table = parse_tabular_file(clean_name, content)
+        table = await asyncio.to_thread(parse_tabular_file, clean_name, content)
     except TabularImportError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     if not mapping:

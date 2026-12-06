@@ -11,6 +11,7 @@ from uuid import uuid4
 import openpyxl
 import pytest
 
+from app.ingestion import tabular as tabular_module
 from app.core.db import create_schema, make_engine, make_session_factory
 from app.core.tables import equipment, people, suppliers
 from app.ingestion.tabular import (
@@ -81,6 +82,28 @@ def test_parse_xlsx_equipment() -> None:
     assert mapping["brand"] == "Brand"
     assert mapping["serial"] == "Serial"
     assert table.rows[0][3] == "2025-03-10"
+
+
+@pytest.mark.parametrize("guard", ["uncompressed_size", "compression_ratio", "entry_count"])
+def test_xlsx_rejects_unsafe_zip_archives(
+    monkeypatch: pytest.MonkeyPatch, guard: str
+) -> None:
+    content = _make_xlsx(["Name"], [["Élodie"]])
+    if guard == "uncompressed_size":
+        monkeypatch.setattr(
+            tabular_module, "MAX_XLSX_UNCOMPRESSED_BYTES", 1, raising=False
+        )
+    elif guard == "compression_ratio":
+        archive = io.BytesIO(content)
+        with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_DEFLATED) as workbook:
+            workbook.writestr("xl/large.txt", b"a" * 1_000_000)
+        content = archive.getvalue()
+    else:
+        monkeypatch.setattr(tabular_module, "MAX_XLSX_ENTRIES", 1, raising=False)
+
+    with pytest.raises(TabularImportError) as error:
+        parse_tabular_file("unsafe.xlsx", content)
+    assert error.value.status_code == 413
 
 
 def test_parse_rejects_unsupported_extension() -> None:

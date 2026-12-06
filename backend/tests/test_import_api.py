@@ -6,6 +6,8 @@ import io
 import json
 import struct
 import time
+import asyncio
+import threading
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -19,6 +21,7 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 
 from app.api.main import create_app
+from app.api.routers import imports as import_routes
 from app.contracts.enums import EventType, FactSource
 from app.core.journal import append_event
 from app.core.db import create_schema, make_engine
@@ -181,6 +184,43 @@ def test_parse_preview_commit_equipment_flow(tmp_path: Path) -> None:
         assert r_commit2.status_code == 200
         assert r_commit2.json()["created"] == 0
         assert r_commit2.json()["duplicates"] == 2
+
+
+def test_tabular_routes_parse_in_worker_threads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parser_thread_ids: list[int] = []
+    worker_thread_ids: list[int] = []
+    original_parser = import_routes.parse_tabular_file
+    original_to_thread = asyncio.to_thread
+
+    def record_parser_thread(filename: str, content: bytes) -> Any:
+        parser_thread_ids.append(threading.get_ident())
+        return original_parser(filename, content)
+
+    async def track_to_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
+        def run_in_worker(*inner_args: Any, **inner_kwargs: Any) -> Any:
+            worker_thread_ids.append(threading.get_ident())
+            return func(*inner_args, **inner_kwargs)
+
+        return await original_to_thread(run_in_worker, *args, **kwargs)
+
+    monkeypatch.setattr(import_routes, "parse_tabular_file", record_parser_thread)
+    monkeypatch.setattr(import_routes.asyncio, "to_thread", track_to_thread)
+    csv_bytes = b"name,email,role,site\nAlex Martin,alex@example.fr,IT,Paris\n"
+    mapping = json.dumps({"name": "name", "email": "email", "role": "role", "site": "site"})
+
+    with _client(tmp_path) as (client, _):
+        for path in ("/api/import/parse", "/api/import/preview", "/api/import/commit"):
+            response = client.post(
+                path,
+                files={"file": ("people.csv", csv_bytes, "text/csv")},
+                data={"kind": "people", "mapping": mapping},
+            )
+            assert response.status_code == 200, response.text
+
+    assert len(parser_thread_ids) == 3
+    assert all(thread_id in worker_thread_ids for thread_id in parser_thread_ids)
 
 
 def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
