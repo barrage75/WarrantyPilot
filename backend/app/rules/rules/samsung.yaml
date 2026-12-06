@@ -1,0 +1,19 @@
+rules: []
+catalogue:
+  id: samsung
+  brand: "Samsung"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["Smart Signage","ViewFinity","Galaxy Tab","Galaxy Book"]
+  products:
+    - {name: "Smart Signage LFD (LH43QMBTBGCXEN)", months: 36, source_url: "https://www.samsung.com/fr/business/info/warranty/", match: ["LH43QMBTBGCXEN"]}
+    - {name: "ViewFinity / Galaxy Book", months: null, source_url: "https://www.samsung.com/fr/support/warranty/", match: [], qualifier: model_dependent}
+  proof: {fields: ["purchase_date","serial_number"], source_url: "https://www.samsung.com/fr/business/info/warranty/"}
+  exclusions: {fields: ["accidental_damage"], source_url: "https://www.samsung.com/fr/business/info/warranty/"}
+  extensions:
+    - {value: "Samsung Extensions de Garantie", source_url: "https://www.samsung.com/fr/business/termsandconditions/warrantyextension/"}
+  portal: {value: "https://www.samsung.com/fr/business/info/warranty/", source_url: "https://www.samsung.com/fr/business/info/warranty/"}
+  form: null
+  email: {value: "svc.pro@samsung.com", source_url: "https://www.samsung.com/fr/business/info/warranty/"}
+  phone: {value: "0825 022 062", source_url: "https://www.samsung.com/fr/business/info/warranty/"}

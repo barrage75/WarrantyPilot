@@ -13,6 +13,25 @@
 # - Preuve d'achat : nom et adresse du partenaire GN, date d'achat, type et numéro de modèle.
 # - Warranty+ : achetée uniquement avec le produit ; prolonge seulement la DURÉE à partir de la fin de la
 #   garantie standard ; demande au SUPPORT Jabra (pas au revendeur) ; certificat (Confirmation Notice) requis.
+catalogue:
+  id: jabra
+  brand: Jabra
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: [Engage, Evolve, Speak]
+  products:
+    - {name: "Engage 55 / 65 / 75", months: 12, match: [], source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+    - {name: "Evolve / Evolve2 / Evolve3 · Speak / Speak2", months: 24, match: [], source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+    - {name: "Engage 40 / 50 / 50 II", months: 36, match: [], source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+  proof: {fields: [purchase_date, reseller_name, reseller_address, model_number, product_type], source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+  exclusions: {fields: [third_party_repair, non_certified_accessory, consumable_wear], source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+  extensions:
+    - {value: Jabra Warranty+, source_url: "https://www.jabra.com/fr-fr/business/services/jabra-warranty-plus"}
+  portal: {value: "https://www.jabra.com/fr-fr/where-to-buy/partner-locator", source_url: "https://www.jabra.com/fr-fr/supportpages/warranty-terms-business"}
+  form: {value: "https://www.jabra.com/fr-fr/contact", source_url: "https://www.jabra.com/fr-fr/contact"}
+  email: null
+  phone: null
 defaults: &jabra_std
   version: "1"
   source_url: https://www.jabra.com/supportpages/warranty-terms-business
