@@ -40,3 +40,24 @@ it("shows which tests are available and the real HTTP results in French", async 
   expect(await screen.findByText(/HTTP 200 · Warranty OCR test/)).toBeInTheDocument();
   expect(calls.map(({ method }) => method)).toEqual(["GET", "POST", "POST"]);
 });
+
+it.each([
+  { language: "fr", button: "Tester Ollama (IA locale)", failure: "Échec du test :" },
+  { language: "en", button: "Test Ollama (local AI)", failure: "Test failed:" },
+])("runs the Ollama test and reports an outage in $language", async ({ language, button, failure }) => {
+  await i18n.changeLanguage(language);
+  const calls = stubHttp(call => {
+    if (call.path === "/api/settings/ai") return Response.json([
+      { id: "ollama", state: "configured", can_test: true },
+    ]);
+    if (call.path === "/api/settings/ai/ollama/test") return Response.json({
+      ok: false, status: null, message: "Could not connect to Ollama",
+    });
+  });
+  renderWithApi(<AiSettings/>);
+  await userEvent.click(await screen.findByRole("button", { name: button }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(failure + " Could not connect to Ollama");
+  expect(calls.map(({ method, path }) => [method, path])).toEqual([
+    ["GET", "/api/settings/ai"], ["POST", "/api/settings/ai/ollama/test"],
+  ]);
+});

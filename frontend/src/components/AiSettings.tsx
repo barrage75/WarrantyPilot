@@ -6,10 +6,10 @@ import { StatusDot } from "@/components/bento/StatusDot";
 import { Button } from "@/components/ui/button";
 import { useOperator } from "@/operator-state";
 
-type EngineId = "ocr" | "classification" | "chat" | "hcompany";
+type EngineId = "ocr" | "classification" | "chat" | "hcompany" | "ollama";
 type Engine = {
   id: EngineId;
-  state: "configured" | "missing_key" | "production_only" | "demo_only" | "not_selected";
+  state: "configured" | "missing_key" | "production_only" | "demo_only" | "not_selected" | "local_rules" | "mistral_preferred";
   can_test: boolean;
 };
 type TestResult = { ok: boolean; status: number | null; message: string };
@@ -42,6 +42,8 @@ function AdminAiSettings() {
 function EngineRow({ engine }: { engine: Engine }) {
   const { t } = useTranslation("settings");
   const name = t(`ai.engines.${engine.id}.name`);
+  const configure = engine.id === "ollama" ? "ai.configureOllama"
+    : engine.id === "hcompany" ? "ai.configureHcompany" : "ai.configureMistral";
   const test = useMutation({
     mutationFn: () => localRequest<TestResult>(`/settings/ai/${engine.id}/test`, "POST"),
   });
@@ -56,7 +58,7 @@ function EngineRow({ engine }: { engine: Engine }) {
           {t(`ai.states.${engine.state}`)}
         </p>
         {!engine.can_test && <p className="text-sm">
-          {t(engine.id === "hcompany" ? "ai.configureHcompany" : "ai.configureMistral")}
+          {t(configure)}
         </p>}
       </div>
       <Button type="button" variant="outline" aria-label={t("ai.testEngine", { engine: name })}

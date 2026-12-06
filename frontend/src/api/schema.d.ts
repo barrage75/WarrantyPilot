@@ -1359,6 +1359,11 @@ export interface components {
             questions?: string[];
             /** Clarifying Questions */
             clarifying_questions?: string[];
+            /**
+             * Ai Fallback
+             * @default false
+             */
+            ai_fallback: boolean;
         };
         /** ChecklistStep */
         ChecklistStep: {
@@ -1554,12 +1559,12 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "ocr" | "classification" | "chat" | "hcompany";
+            id: "ocr" | "classification" | "chat" | "hcompany" | "ollama";
             /**
              * State
              * @enum {string}
              */
-            state: "configured" | "missing_key" | "production_only" | "demo_only" | "not_selected";
+            state: "configured" | "missing_key" | "production_only" | "demo_only" | "not_selected" | "local_rules" | "mistral_preferred";
             /** Can Test */
             can_test: boolean;
         };
@@ -4125,7 +4130,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                engine: "ocr" | "classification" | "chat" | "hcompany";
+                engine: "ocr" | "classification" | "chat" | "hcompany" | "ollama";
             };
             cookie?: never;
         };

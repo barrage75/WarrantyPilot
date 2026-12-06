@@ -85,6 +85,21 @@ it("shows chat API errors and retains the input for retry", async () => {
  expect(await screen.findByRole("alert")).toHaveTextContent("API indisponible");
  expect(screen.getByLabelText("Décrivez votre panne")).toHaveValue("Panne");
 });
+it("shows the unmodified chat reply and the Ollama fallback notice", async () => {
+ const answer = { id: "a1", role: "assistant", textKey: "equipmentQuestion" };
+ stubHttp(call => {
+  if (call.path === "/api/chat/conversations") return Response.json(conversation);
+  if (call.path === "/api/chat/conversations/c1/messages") return Response.json({
+   message: answer, messages: [...conversation.messages, answer], ai_fallback: true,
+  });
+ });
+ renderWithApi(<Chat/>);
+ await screen.findByRole("note");
+ await userEvent.type(screen.getByLabelText("Décrivez votre panne"), "Panne");
+ await userEvent.click(screen.getByRole("button", { name: "Envoyer" }));
+ expect(await screen.findByText(/Ollama n’a pas pu reformuler/)).toBeInTheDocument();
+ expect(screen.getByRole("log")).toHaveTextContent("Quel équipement est concerné ?");
+});
 it("renders serial clarification in English in both the conversation and the clarification panel", async () => {
  await i18n.changeLanguage("en"); renderWithApi(<Chat/>);
  await screen.findByRole("note");
