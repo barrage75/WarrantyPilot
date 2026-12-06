@@ -73,6 +73,68 @@ def setup_body(setup_key, **overrides):
     }
 
 
+def test_create_account_reuses_imported_employee(production, session_factory):
+    application, key = production
+    imported_person_id = str(uuid4())
+    equipment_id = str(uuid4())
+
+    with TestClient(application, base_url="https://testserver") as client:
+        setup = client.post("/api/auth/workspace", json=setup_body(key))
+        assert setup.status_code == 201, setup.text
+        with session_factory.begin() as session:
+            session.execute(
+                insert(people).values(
+                    id=imported_person_id,
+                    name="Imported Alice",
+                    email="ALICE@ORION.FR",
+                    role="Technicienne informatique",
+                )
+            )
+            session.execute(
+                insert(equipment).values(
+                    id=equipment_id,
+                    brand="Dell",
+                    model="Latitude",
+                    serial="SN-IMPORTED-ALICE",
+                    category="laptop",
+                    assigned_to=imported_person_id,
+                    currency="EUR",
+                    in_loan_stock=False,
+                )
+            )
+        response = client.post(
+            "/api/auth/users",
+            json={
+                "name": "Alice Martin",
+                "email": "alice@orion.fr",
+                "role": "operator",
+                "password": PASSWORD,
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["person_id"] == imported_person_id
+    with session_factory() as session:
+        person = (
+            session.execute(select(people).where(people.c.id == imported_person_id))
+            .mappings()
+            .one()
+        )
+        account = (
+            session.execute(select(accounts).where(accounts.c.person_id == imported_person_id))
+            .mappings()
+            .one()
+        )
+        assignment = session.scalar(
+            select(equipment.c.assigned_to).where(equipment.c.id == equipment_id)
+        )
+    assert person["name"] == "Alice Martin"
+    assert person["access_role"] == "operator"
+    assert person["role"] == "Technicienne informatique"
+    assert account["email"] == "alice@orion.fr"
+    assert assignment == imported_person_id
+
+
 def test_production_bootstrap_and_existing_sessions(production, session_factory):
     application, key = production
     with TestClient(application, base_url="https://testserver") as admin:
