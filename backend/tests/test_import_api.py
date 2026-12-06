@@ -1,0 +1,270 @@
+"""API tests for /api/import/* endpoints (CSV/XLSX, batch invoices, linking, OCR confirm)."""
+
+from __future__ import annotations
+
+import io
+import json
+import time
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
+
+from app.api.main import create_app
+from app.contracts.enums import FactSource
+from app.core.db import create_schema, make_engine
+from app.core.settings import AppSettings
+from app.core.tables import equipment, events, facts, suppliers
+from tests.auth_helpers import login
+
+
+@contextmanager
+def _client(tmp_path: Path) -> Iterator[tuple[TestClient, Any]]:
+    engine = make_engine(f"sqlite:///{tmp_path / 'api.db'}")
+    create_schema(engine)
+    app_settings = AppSettings(
+        database_url=f"sqlite:///{tmp_path / 'api.db'}",
+        storage_dir=tmp_path / "store",
+    )
+    app = create_app(app_settings=app_settings, app_engine=engine)
+    with TestClient(app) as client:
+        login(client)
+        yield client, engine
+
+
+def _png_invoice(lines: list[str]) -> bytes:
+    img = Image.new("RGB", (1200, 700), color="white")
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            30,
+        )
+    except OSError:
+        font = ImageFont.load_default()
+    y = 40
+    for line in lines:
+        draw.text((40, y), line, fill="black", font=font)
+        y += 52
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_ocr_status_and_preflight_endpoints(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, _):
+        resp = client.get("/api/import/ocr/status")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "active_engine" in body
+        assert "tesseract_installed" in body
+
+        preflight = client.get("/api/demo/preflight")
+        assert preflight.status_code == 200
+        names = [c["name"] for c in preflight.json()["checks"]]
+        assert "ocr" in names
+
+
+def test_template_downloads(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, _):
+        r_eq = client.get("/api/import/templates/equipment")
+        assert r_eq.status_code == 200
+        assert "marque;modele;numero_de_serie" in r_eq.text
+
+        r_ppl = client.get("/api/import/templates/people")
+        assert r_ppl.status_code == 200
+        assert "nom;email;service;site" in r_ppl.text
+
+        assert client.get("/api/import/templates/unknown").status_code == 422
+
+
+def test_parse_preview_commit_equipment_flow(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, _):
+        csv_bytes = (
+            b"brand,model,serial,category,purchase_date,purchase_price,currency,supplier\n"
+            b"Dell,Latitude 5540,SN-API-001,laptop,2026-01-10,1200,EUR,Dell France\n"
+            b"HP,EliteBook 840,SN-API-002,laptop,2026-01-12,1350,EUR,HP Pro\n"
+        )
+
+        r_parse = client.post(
+            "/api/import/parse",
+            files={"file": ("parc.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment"},
+        )
+        assert r_parse.status_code == 200
+        parsed = r_parse.json()
+        assert parsed["total_rows"] == 2
+        mapping = parsed["suggested_mapping"]
+        assert mapping["serial"] == "serial"
+
+        r_preview = client.post(
+            "/api/import/preview",
+            files={"file": ("parc.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment", "mapping": json.dumps(mapping)},
+        )
+        assert r_preview.status_code == 200
+        assert r_preview.json()["valid_count"] == 2
+
+        r_commit = client.post(
+            "/api/import/commit",
+            files={"file": ("parc.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment", "mapping": json.dumps(mapping)},
+        )
+        assert r_commit.status_code == 200
+        report = r_commit.json()
+        assert report["created"] == 2
+        assert sum(report["warranty_summary"].values()) == 2
+
+        # Second commit deduplicates both rows by serial
+        r_commit2 = client.post(
+            "/api/import/commit",
+            files={"file": ("parc.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment", "mapping": json.dumps(mapping)},
+        )
+        assert r_commit2.status_code == 200
+        assert r_commit2.json()["created"] == 0
+        assert r_commit2.json()["duplicates"] == 2
+
+
+def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, engine):
+        sup_id = str(uuid4())
+        eq_id = str(uuid4())
+        with engine.begin() as conn:
+            conn.execute(
+                suppliers.insert().values(
+                    id=sup_id,
+                    name="Dell",
+                    address="1 rue de Paris",
+                    postal_code="75001",
+                    city="Paris",
+                    country="FR",
+                    siret="12345678901234",
+                    email="sav@dell.fr",
+                )
+            )
+            conn.execute(
+                equipment.insert().values(
+                    id=eq_id,
+                    brand="Dell",
+                    model="OptiPlex 7010",
+                    serial="SN-UNMATCHED-1",
+                    category="desktop",
+                    purchase_date=date(2026, 1, 5),
+                    currency="EUR",
+                    in_loan_stock=False,
+                )
+            )
+
+        # Create a ZIP containing a PNG invoice with no matching serial
+        png = _png_invoice(
+            [
+                "FACTURE N° FAC-ZIP-1",
+                "Date de facture : 05/01/2026",
+                "Total TTC : 899,00 EUR",
+            ]
+        )
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("facture_scan.png", png)
+
+        r_batch = client.post(
+            "/api/import/invoices/batch",
+            files=[("files", ("factures.zip", zip_buf.getvalue(), "application/zip"))],
+        )
+        assert r_batch.status_code == 202
+        batch_id = r_batch.json()["batch_id"]
+
+        # Poll until batch finishes
+        status_body: dict[str, object] = {}
+        for _ in range(40):
+            poll = client.get(f"/api/import/invoices/batch/{batch_id}")
+            assert poll.status_code == 200
+            status_body = poll.json()
+            if status_body["status"] != "running":
+                break
+            time.sleep(0.05)
+
+        assert status_body["status"] == "completed"
+        assert status_body["progress"] == 100
+        items = status_body["items"]
+        assert isinstance(items, list) and len(items) == 1
+        doc_id = items[0]["document_id"]
+        assert doc_id is not None
+
+        # Manually link the document to equipment and verify warranty recalculation
+        r_link = client.post(
+            f"/api/import/documents/{doc_id}/link",
+            json={"equipment_id": eq_id},
+        )
+        assert r_link.status_code == 200
+        linked = r_link.json()
+        assert linked["equipment_id"] == eq_id
+        assert linked["verdict"] in {
+            "covered",
+            "likely_covered",
+            "to_verify",
+            "not_covered",
+            "out_of_manufacturer",
+        }
+
+        # Insert a low-confidence OCR fact and confirm it via human endpoint
+        low_fact_id = str(uuid4())
+        with engine.begin() as conn:
+            conn.execute(
+                facts.insert().values(
+                    id=low_fact_id,
+                    equipment_id=eq_id,
+                    document_id=doc_id,
+                    incident_id=None,
+                    field="serial",
+                    value="SN-LOW-1",
+                    provenance={
+                        "id": str(uuid4()),
+                        "document_id": doc_id,
+                        "page": 1,
+                        "excerpt": "SN-LOW-1",
+                        "char_span": None,
+                    },
+                    confidence=0.55,
+                    source=FactSource.STRUCTURED.value,
+                )
+            )
+
+        r_review = client.get(f"/api/import/documents/{doc_id}/review")
+        assert r_review.status_code == 200
+        assert any(
+            f["id"] == low_fact_id and f["needs_confirmation"] for f in r_review.json()["facts"]
+        )
+
+        r_confirm = client.post(
+            f"/api/import/facts/{low_fact_id}/confirm",
+            json={"value": "SN-CONFIRMED-1"},
+        )
+        assert r_confirm.status_code == 200
+        assert r_confirm.json()["confidence"] == 1.0
+        assert r_confirm.json()["source"] == "human"
+        assert r_confirm.json()["value"] == "SN-CONFIRMED-1"
+
+        with engine.connect() as conn:
+            ev = conn.execute(events.select()).fetchall()
+        assert any(row.type == "fact_corrected" for row in ev)
+
+
+def test_batch_rejects_zip_path_traversal(tmp_path: Path) -> None:
+    with _client(tmp_path) as (client, _):
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as zf:
+            zf.writestr("../evil.pdf", b"%PDF-1.4")
+
+        resp = client.post(
+            "/api/import/invoices/batch",
+            files=[("files", ("bad.zip", zip_buf.getvalue(), "application/zip"))],
+        )
+        assert resp.status_code == 400

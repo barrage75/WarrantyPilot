@@ -31,10 +31,24 @@ class MistralClient:
         self.model = model
 
     def ocr(self, pdf: bytes) -> list[OcrPage]:
-        url = "data:application/pdf;base64," + base64.b64encode(pdf).decode("ascii")
-        result = self._sdk.ocr.process(
-            model="mistral-ocr-latest", document={"type": "document_url", "document_url": url}
-        )
+        if pdf.startswith(b"\x89PNG\r\n\x1a\n"):
+            url = "data:image/png;base64," + base64.b64encode(pdf).decode("ascii")
+            result = self._sdk.ocr.process(
+                model="mistral-ocr-latest",
+                document={"type": "image_url", "image_url": url},
+            )
+        elif pdf.startswith(b"\xff\xd8\xff"):
+            url = "data:image/jpeg;base64," + base64.b64encode(pdf).decode("ascii")
+            result = self._sdk.ocr.process(
+                model="mistral-ocr-latest",
+                document={"type": "image_url", "image_url": url},
+            )
+        else:
+            url = "data:application/pdf;base64," + base64.b64encode(pdf).decode("ascii")
+            result = self._sdk.ocr.process(
+                model="mistral-ocr-latest",
+                document={"type": "document_url", "document_url": url},
+            )
         return [OcrPage(index=page.index + 1, markdown=page.markdown) for page in result.pages]
 
     def extract_json(

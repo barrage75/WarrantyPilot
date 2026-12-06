@@ -2,12 +2,14 @@ import hashlib
 import logging
 import os
 import re
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import unquote
 from uuid import UUID
 
 from lxml import etree
+from PIL import Image
 from pypdf import PdfReader
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
@@ -30,10 +32,12 @@ from app.ingestion.controls.suspicious import (
     scan_text,
     security_fact,
 )
+from app.ingestion.local_ocr import OcrUnavailableError
 from app.ingestion.pdf_executor import run_pdf_task
 from app.ingestion.registry import ExtractorRegistry
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+IMAGE_MIMES = {"image/jpeg", "image/png"}
 logger = logging.getLogger(__name__)
 
 
@@ -88,7 +92,42 @@ def inspect_document(filename: str, content: bytes) -> tuple[str, str, bool]:
         except (ValueError, etree.XMLSyntaxError) as exc:
             raise InvalidDocument("Facture XML invalide") from exc
         return name, "application/xml", True
-    raise InvalidDocument("Seuls les PDF et factures XML sont acceptés")
+    if suffix in {".jpg", ".jpeg"} and content.startswith(b"\xff\xd8\xff"):
+        try:
+            with Image.open(BytesIO(content)) as img:
+                img.verify()
+        except Exception as exc:
+            raise InvalidDocument("Image JPEG invalide") from exc
+        return name, "image/jpeg", False
+    if suffix == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"):
+        try:
+            with Image.open(BytesIO(content)) as img:
+                img.verify()
+        except Exception as exc:
+            raise InvalidDocument("Image PNG invalide") from exc
+        return name, "image/png", False
+    raise InvalidDocument("Seuls les PDF, factures XML et images JPG/PNG sont acceptés")
+
+
+def _pdf_has_embedded_text(content: bytes) -> bool:
+    try:
+        reader = PdfReader(BytesIO(content))
+        extracted = "".join((page.extract_text() or "") for page in reader.pages).strip()
+        return len(extracted) >= 20
+    except Exception:
+        return False
+
+
+def _parse_iso_date(value: object) -> date | None:
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 async def inspect_document_async(filename: str, content: bytes) -> tuple[str, str, bool]:
@@ -114,9 +153,11 @@ class DocumentIntake:
         if duplicate is not None:
             return duplicate
         document = self._new_document(name, sha, mime, structured, source)
-        report, extracted, state = self._extract_content(document, content, mime, structured)
+        report, extracted, state, ocr_engine = self._extract_content(
+            document, content, mime, structured
+        )
         return self._store_document(
-            session, name, source, sha, document, report, extracted, state, content
+            session, name, source, sha, document, report, extracted, state, content, ocr_engine
         )
 
     async def ingest_async(
@@ -128,19 +169,21 @@ class DocumentIntake:
         source: DocumentSource = DocumentSource.UPLOAD,
         inspection: tuple[str, str, bool] | None = None,
     ) -> dict[str, object]:
-        def extract() -> tuple[str, str, Document, SuspicionReport, list[Fact], str]:
+        def extract() -> tuple[str, str, Document, SuspicionReport, list[Fact], str, str]:
             name, mime, structured = inspection or inspect_document(filename, content)
             sha = hashlib.sha256(content).hexdigest()
             document = self._new_document(name, sha, mime, structured, source)
-            report, extracted, state = self._extract_content(document, content, mime, structured)
-            return name, sha, document, report, extracted, state
+            report, extracted, state, ocr_engine = self._extract_content(
+                document, content, mime, structured
+            )
+            return name, sha, document, report, extracted, state, ocr_engine
 
-        name, sha, document, report, extracted, state = await run_pdf_task(extract)
+        name, sha, document, report, extracted, state, ocr_engine = await run_pdf_task(extract)
         duplicate = self._duplicate_sha(session, sha)
         if duplicate is not None:
             return duplicate
         return self._store_document(
-            session, name, source, sha, document, report, extracted, state, content
+            session, name, source, sha, document, report, extracted, state, content, ocr_engine
         )
 
     @staticmethod
@@ -172,28 +215,69 @@ class DocumentIntake:
         content: bytes,
         mime: str,
         structured: bool,
-    ) -> tuple[SuspicionReport, list[Fact], str]:
+    ) -> tuple[SuspicionReport, list[Fact], str, str]:
         report = (
             detect_suspicious(content)
             if mime == "application/pdf"
+            else SuspicionReport(False, [])
+            if mime in IMAGE_MIMES
             else scan_text(content.decode("utf-8", errors="replace"))
         )
         extracted = security_fact(document, report)
         state = "quarantined" if report.suspicious else "extracted"
+        ocr_engine = "none"
         # Never give suspicious documents to an LLM. Structured XML is data only.
-        if structured or (not report.suspicious and os.getenv("MISTRAL_API_KEY")):
+        if structured:
+            ocr_engine = "structured"
             try:
                 extracted = self.registry.extract(document, content)
             except Exception as exc:
-                logger.warning("Intake extraction failed: %s", type(exc).__name__)
+                logger.warning("Intake structured extraction failed: %s", type(exc).__name__)
                 state = "quarantined" if report.suspicious else "pending_extraction"
             if report.suspicious and not any(f.field == "security.suspicious" for f in extracted):
                 extracted.extend(security_fact(document, report))
+        elif not report.suspicious and os.getenv("MISTRAL_API_KEY"):
+            ocr_engine = "mistral"
+            try:
+                extracted = self.registry.extract(document, content)
+            except Exception as exc:
+                logger.warning("Intake Mistral extraction failed: %s", type(exc).__name__)
+                state = "pending_extraction"
+        elif not report.suspicious and (
+            mime in IMAGE_MIMES
+            or (mime == "application/pdf" and not _pdf_has_embedded_text(content))
+        ):
+            try:
+                extracted = self.registry.extract_local_ocr(document, content)
+                ocr_engine = "tesseract"
+                non_security = [f for f in extracted if f.field != "security.suspicious"]
+                if not non_security:
+                    state = "pending_extraction"
+            except OcrUnavailableError:
+                logger.info("Local OCR unavailable for %s", document.filename)
+                state = "pending_extraction"
+                ocr_engine = "none"
+            except Exception as exc:
+                logger.warning("Local OCR extraction failed: %s", type(exc).__name__)
+                state = "pending_extraction"
+                ocr_engine = "none"
+        elif not report.suspicious and mime == "application/pdf":
+            try:
+                text_facts = self.registry.extract_text_invoice(document, content)
+                non_security = [f for f in text_facts if f.field != "security.suspicious"]
+                if non_security:
+                    extracted = text_facts
+                    ocr_engine = "text"
+                else:
+                    state = "pending_extraction"
+            except Exception as exc:
+                logger.warning("Local text extraction failed: %s", type(exc).__name__)
+                state = "pending_extraction"
         elif not report.suspicious:
             state = "pending_extraction"
         if any(f.field == "security.suspicious" for f in extracted):
             state = "quarantined"
-        return report, extracted, state
+        return report, extracted, state, ocr_engine
 
     def _store_document(
         self,
@@ -206,6 +290,7 @@ class DocumentIntake:
         extracted: list[Fact],
         state: str,
         content: bytes,
+        ocr_engine: str = "none",
     ) -> dict[str, object]:
         known: list[tuple[Document, list[Fact]]] = []
         for row in session.execute(select(documents)).mappings():
@@ -230,11 +315,14 @@ class DocumentIntake:
         # Content addressing prevents client filenames from becoming filesystem paths.
         path.write_bytes(content)
         document.filename = str(path)
-        equipment_id, link_reason = self._match_equipment(session, extracted)
-        linkage = {
+        equipment_id, link_reason, candidate_ids = self._match_equipment_with_candidates(
+            session, extracted
+        )
+        linkage: dict[str, object] = {
             "equipment_id": str(equipment_id) if equipment_id is not None else None,
             "link_status": "linked" if equipment_id is not None else "unlinked",
             "link_reason": link_reason,
+            "candidate_equipment_ids": candidate_ids,
         }
         session.execute(insert(documents).values(**document.model_dump(mode="json")))
         if equipment_id is not None:
@@ -269,6 +357,7 @@ class DocumentIntake:
                 "original_filename": name,
                 "source": source.value,
                 "state": state,
+                "ocr_engine": ocr_engine,
                 "untrusted": True,
                 **linkage,
             },
@@ -277,6 +366,7 @@ class DocumentIntake:
             "document_id": str(document.id),
             "duplicate": False,
             "state": state,
+            "ocr_engine": ocr_engine,
             "suspicious": report.suspicious
             or any(f.field == "security.suspicious" for f in extracted),
             "facts": len(extracted),
@@ -285,8 +375,19 @@ class DocumentIntake:
 
     @staticmethod
     def _match_equipment(session: Session, extracted: list[Fact]) -> tuple[UUID | None, str]:
+        equipment_id, reason, _candidates = DocumentIntake._match_equipment_with_candidates(
+            session, extracted
+        )
+        return equipment_id, reason
+
+    @staticmethod
+    def _match_equipment_with_candidates(
+        session: Session, extracted: list[Fact]
+    ) -> tuple[UUID | None, str, list[str]]:
         serials: set[str] = set()
         supplier_names: set[str] = set()
+        models: set[str] = set()
+        invoice_dates: list[date] = []
         for fact in extracted:
             if fact.confidence < 0.5 or fact.value is None:
                 continue
@@ -301,12 +402,33 @@ class DocumentIntake:
                 serials.update(normalize(str(value)) for value in values if value is not None)
             elif fact.field in {"supplier_name", FactField.RESELLER_NAME.value}:
                 supplier_names.add(normalize(str(fact.value)))
+            elif fact.field in {"model", FactField.MODEL_NUMBER.value} or re.fullmatch(
+                r"lines\[\d+\]\.model", fact.field
+            ):
+                models.add(normalize(str(fact.value)))
+            elif fact.field in {"invoice_date", "purchase_date"}:
+                parsed = _parse_iso_date(fact.value)
+                if parsed is not None:
+                    invoice_dates.append(parsed)
         serials.discard("")
         supplier_names.discard("")
+        models.discard("")
+
+        all_equipment = list(
+            session.execute(
+                select(
+                    equipment.c.id, equipment.c.serial, equipment.c.model, equipment.c.purchase_date
+                )
+            )
+        )
+
         if len(serials) > 1:
-            return None, "ambiguous_serial"
+            multi_candidates = sorted(
+                {str(row.id) for row in all_equipment if normalize(row.serial) in serials}
+            )
+            return None, "ambiguous_serial", multi_candidates
         if len(supplier_names) > 1:
-            return None, "ambiguous_supplier"
+            return None, "ambiguous_supplier", []
 
         supplier_matches = {
             str(row.equipment_id)
@@ -318,21 +440,45 @@ class DocumentIntake:
             if normalize(row.name) in supplier_names
         }
         if serials:
-            candidates = {
-                str(row.id)
-                for row in session.execute(select(equipment.c.id, equipment.c.serial))
-                if normalize(row.serial) in serials
-            }
+            candidates = {str(row.id) for row in all_equipment if normalize(row.serial) in serials}
             if not candidates:
-                return None, "unknown_serial"
+                return None, "unknown_serial", []
             if supplier_matches:
                 candidates &= supplier_matches
                 if not candidates:
-                    return None, "conflicting_supplier"
+                    return None, "conflicting_supplier", []
             reason = "serial"
         else:
-            candidates = supplier_matches
-            reason = "supplier"
+            model_matches = {
+                str(row.id)
+                for row in all_equipment
+                if models
+                and any(
+                    model_val == normalize(row.model)
+                    or (len(normalize(row.model)) >= 4 and normalize(row.model) in model_val)
+                    for model_val in models
+                )
+            }
+            if model_matches:
+                candidates = model_matches & supplier_matches if supplier_matches else model_matches
+                if not candidates:
+                    candidates = model_matches
+                reason = "model"
+                if len(candidates) > 1 and invoice_dates:
+                    date_narrowed = {
+                        str(row.id)
+                        for row in all_equipment
+                        if str(row.id) in candidates
+                        and row.purchase_date is not None
+                        and any(abs((row.purchase_date - dt).days) <= 7 for dt in invoice_dates)
+                    }
+                    if date_narrowed:
+                        candidates = date_narrowed
+                        reason = "model_date"
+            else:
+                candidates = supplier_matches
+                reason = "supplier"
         if len(candidates) == 1:
-            return UUID(next(iter(candidates))), reason
-        return None, f"ambiguous_{reason}" if candidates else "unmatched"
+            matched_id = next(iter(candidates))
+            return UUID(matched_id), reason, [matched_id]
+        return None, (f"ambiguous_{reason}" if candidates else "unmatched"), sorted(candidates)

@@ -181,7 +181,7 @@ it("uses the drop zone as the only visible keyboard file control", async () => {
  const dropzone = screen.getByRole("button", { name: /Déposez/ });
  expect(input).toHaveClass("sr-only");
  expect(input).toHaveAttribute("id", "document-file");
- expect(input).toHaveAttribute("accept", ".pdf,.xml");
+ expect(input).toHaveAttribute("accept", ".pdf,.xml,.jpg,.jpeg,.png");
  expect(input).toHaveAttribute("aria-describedby", "document-formats");
  expect(screen.queryByText("Choisir un fichier")).not.toBeInTheDocument();
  await userEvent.tab(); expect(dropzone).toHaveFocus();

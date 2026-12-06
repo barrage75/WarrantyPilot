@@ -52,12 +52,12 @@
   "documentUnavailable": "This document could not be found or is unavailable.",
   "title": "Documents",
   "uploadTitle": "Upload an invoice or document",
-  "drop": "Drop a PDF or XML here, or press to choose a file",
-  "formats": "PDF or XML only · Maximum 10 MB · Documents are treated as untrusted data.",
+  "drop": "Drop a PDF, XML or photo (JPG/PNG) here, or press to choose a file",
+  "formats": "PDF, XML, JPG or PNG · Maximum 10 MB · Documents are treated as untrusted data.",
   "choose": "Choose a file",
   "uploading": "Uploading and analysing document…",
   "polling": "Checking the inbox…",
-  "invalidType": "Unsupported format: choose a .pdf or .xml file.",
+  "invalidType": "Unsupported format: choose a .pdf, .xml, .jpg or .png file.",
   "tooLarge": "File too large: the limit is 10 MB.",
   "serverError": "The server rejected the document: {{detail}}",
   "resultTitle": "Upload result",
@@ -108,5 +108,37 @@
   "pagination": "Document pagination",
   "previous": "Previous",
   "next": "Next",
-  "page": "Page {{number}}"
+  "page": "Page {{number}}",
+  "batch": {
+    "title": "Bulk invoice upload (multiple files or ZIP)",
+    "drop": "Drop multiple invoices (PDF, XML, JPG, PNG) or a .zip archive",
+    "formats": "PDF, XML, JPG, PNG or ZIP · Up to 100 files per batch.",
+    "choose": "Choose multiple files or a ZIP archive",
+    "progress": "Processing: {{done}} / {{total}} ({{progress}}%)",
+    "ocrTitle": "OCR engine for scans and photos",
+    "ocrActive": {
+      "mistral": "Mistral OCR active",
+      "tesseract": "Local Tesseract active",
+      "none": "OCR not configured"
+    },
+    "status": {
+      "queued": "Queued",
+      "processing": "Processing…",
+      "extracted": "Extracted",
+      "pending_extraction": "Pending extraction",
+      "quarantined": "Quarantined",
+      "duplicate": "Duplicate",
+      "error": "Error"
+    },
+    "linked": "Linked to equipment",
+    "unlinked": "Manual association needed",
+    "selectEquipment": "Choose equipment…",
+    "linkButton": "Link",
+    "linkedVerdict": "Warranty recalculated: {{verdict}}",
+    "confirmTitle": "Information to confirm",
+    "confirmButton": "Confirm",
+    "confirmed": "Confirmed",
+    "pageRef": "p. {{page}}",
+    "errorGeneric": "Unable to start batch upload."
+  }
 }
