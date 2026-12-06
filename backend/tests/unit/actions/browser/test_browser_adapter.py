@@ -265,7 +265,8 @@ async def test_portal_side_failures_do_not_trigger_fallback(tmp_path) -> None:
 
 async def test_hcompany_without_key_falls_back_to_scripted(tmp_path) -> None:
     scripted = FakeDriver("scripted")
-    adapter = make_adapter(tmp_path, scripted=scripted, browser_engine="hcompany")
+    steps = []
+    adapter = make_adapter(tmp_path, scripted=scripted, browser_engine="hcompany", steps=steps)
     adapter.drivers[BrowserEngine.HCOMPANY] = HCompanyDriver()
     adapter.settings.hcompany_api_key = None
 
@@ -273,6 +274,7 @@ async def test_hcompany_without_key_falls_back_to_scripted(tmp_path) -> None:
 
     assert result.status == ActionResultStatus.SUCCESS
     assert len(scripted.jobs) == 1
+    assert ("[hcompany] hcompany_key_missing", None) in steps
 
 
 async def test_browser_use_without_library_or_key_falls_back(tmp_path) -> None:
