@@ -31,7 +31,9 @@ class ScriptedPlaywrightDriver:
         async with guarded_browser(job) as browser:
             return await self.run(browser)
 
-    async def _click_and_wait(self, browser: GuardedBrowser, selector: str, what: str) -> Any:
+    async def _click_and_wait(
+        self, browser: GuardedBrowser[PortalJob], selector: str, what: str
+    ) -> Any:
         page = browser.page
         try:
             async with page.expect_navigation(
@@ -44,7 +46,7 @@ class ScriptedPlaywrightDriver:
         browser.check()
         return response
 
-    async def sign_in(self, browser: GuardedBrowser) -> Any:
+    async def sign_in(self, browser: GuardedBrowser[PortalJob]) -> Any:
         job = browser.job
         page = browser.page
         await browser.step("Connexion au compte de démonstration de la reproduction", "signin")
@@ -58,7 +60,7 @@ class ScriptedPlaywrightDriver:
             raise PortalError(PortalErrorCode.LOGIN_FAILED, "demo credentials rejected")
         return response
 
-    async def run(self, browser: GuardedBrowser) -> PortalSubmission:
+    async def run(self, browser: GuardedBrowser[PortalJob]) -> PortalSubmission:
         job = browser.job
         claim = job.claim
         page = browser.page
@@ -81,11 +83,13 @@ class ScriptedPlaywrightDriver:
             await page.set_input_files("#attachment", str(claim.attachment_path))
         await page.check("#consent")
         await browser.step("Formulaire rempli avec les données de l'action", "filled")
+        return await self.submit_form(browser)
 
+    async def submit_form(self, browser: GuardedBrowser[PortalJob]) -> PortalSubmission:
         response = await self._click_and_wait(browser, "#btnSubmitRequest", "submission")
         if error := status_error(response, "submission"):
             if error.code == PortalErrorCode.PORTAL_VALIDATION_ERROR:
-                messages = await page.locator("p.error[role=alert]").all_inner_texts()
+                messages = await browser.page.locator("p.error[role=alert]").all_inner_texts()
                 error = PortalError(error.code, "; ".join(m.strip() for m in messages))
             await browser.step(f"Soumission refusée ({error.code.value})", "submit-error")
             raise error

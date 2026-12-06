@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { startScan, useScan } from "@/api/resources";
+import { isScanMissing, startScan, useScan } from "@/api/resources";
 import { apiErrorKey } from "@/api/errors";
 import { CaseRealityPill as RealityPill } from "@/components/case/CaseRealityPill";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,15 @@ import { Link } from "react-router-dom";
 import { Download, ShieldCheck } from "lucide-react";
 import { useSavings } from "@/components/parc/data";
 import { Tile } from "@/components/bento/Tile";
+import { useOperator } from "@/operator-state";
 export default function Dashboard() {
  const { t, i18n } = useTranslation("dashboard");
+ const { user } = useOperator();
  const savings = useSavings();
  const [downloading, setDownloading] = useState(false), [downloadError, setDownloadError] = useState(false);
  const [scanId, setScanId] = useState<string>(), [starting, setStarting] = useState(false), [startError, setStartError] = useState<unknown>();
- const scan = useScan(scanId), summary = scan.data;
- const running = starting || (!!scanId && (!summary || summary.status === "running"));
+ const scan = useScan(scanId), missing = isScanMissing(scan.error), summary = missing ? undefined : scan.data;
+ const running = starting || (!!scanId && !missing && (!summary || summary.status === "running"));
  const done = summary?.status === "completed" ? summary : undefined;
  const money = (value: number, maximumFractionDigits = 0) => new Intl.NumberFormat(i18n.language, { style: "currency", currency: "EUR", maximumFractionDigits }).format(value);
  async function run() { setStarting(true); setStartError(undefined); try { setScanId((await startScan()).scan_id); } catch (error) { setStartError(error ?? true); } finally { setStarting(false); } }
@@ -31,10 +33,10 @@ export default function Dashboard() {
  {savings.data && <><div className="mb-6 flex flex-wrap gap-3">{([['covered_equipment_eur','reportCovered'],['possible_savings_eur','reportPossible'],['realized_savings_eur','reportRealized']] as const).map(([key, label]) => <span key={key} className="rounded-full bg-canvas px-4 py-2 text-sm">{t(label)} <strong className="ml-1">{money(savings.data[key])}</strong></span>)}<Link to="/journal" className="inline-flex min-h-10 items-center gap-2 rounded-full bg-canvas px-4 py-2 text-sm underline underline-offset-4"><ShieldCheck size={16}/>{t(savings.data.journal_ok ? "journalOk" : "journalBroken")}</Link></div>
  <Table><thead><tr><th>{t("equipment")}</th><th>{t("manufacturer")}</th><th>{t("channel")}</th><th>{t("status")}</th><th>{t("amount")}</th><th>{t("result")}</th><th>{t("reference")}</th><th>{t("resolvedAt")}</th></tr></thead><tbody>{savings.data.lines.map(line => <tr key={line.case_id}><td><Link className="font-medium underline underline-offset-4" to={`/cases/${line.case_id}`}>{line.equipment_label}</Link></td><td>{line.manufacturer}</td><td>{t(`enums:Channel.${line.channel}`)}</td><td>{t(`enums:CaseStatus.${line.status}`)}</td><td className="whitespace-nowrap">{money(line.amount_eur, 2)}</td><td>{t(line.realized ? "realized" : "possible")}</td><td className="break-all">{line.reference ?? "—"}</td><td>{line.resolved_at ? new Date(line.resolved_at).toLocaleDateString(i18n.language) : "—"}</td></tr>)}</tbody></Table>{!savings.data.lines.length && <p className="py-5 text-sm text-muted">{t("noLines")}</p>}</>}
  </Tile><Card>
- <Button onClick={() => void run()} disabled={running}>{t("scan")}</Button><p className="my-3 text-sm">{t("fictional")}</p>
+ <Button onClick={() => void run()} disabled={running}>{t("scan")}</Button><p className="my-3 text-sm">{t(user?.workspace ? "workspaceScan" : "fictional")}</p>
  {summary && summary.status === "running" && <label className="block">{t("progress", { done: summary.documentsDone, total: summary.documentsTotal || "…" })}<progress className="block w-full" aria-label={t("scan")} max={summary.documentsTotal || 1} value={summary.documentsDone}/></label>}
- {done && <p role="status">{t("complete", { count: done.invoices, done: done.documentsDone, total: done.documentsTotal })}</p>}
+ {done && <p role="status">{t(user?.workspace ? "workspaceComplete" : "complete", { count: done.invoices, done: done.documentsDone, total: done.documentsTotal })}</p>}
  {summary?.status === "failed" && <p role="alert" className="text-bad">{t("failed", { error: summary.error ?? "—" })}</p>}
  {error !== undefined && error !== null && <p role="alert" className="text-bad">{t(apiErrorKey(error))}</p>}
- <h2 className="my-4 text-xl font-semibold">{t("expiring")}</h2><Table><thead><tr><th>{t("equipment")}</th><th>{t("right")}</th><th>{t("end")}</th><th>{t("days")}</th></tr></thead><tbody>{done?.expiring.map(row => <tr key={row.equipment + row.right + row.endsAt}><td>{row.equipment}</td><td>{t("enums:RightType." + row.right)}</td><td>{new Intl.DateTimeFormat(i18n.language).format(new Date(row.endsAt))}</td><td>{row.daysLeft}</td></tr>)}</tbody></Table>{!done && <p className="mt-4 text-muted">{t("empty")}</p>}{done && !done.expiring.length && <p className="mt-4 text-muted">{t("noExpiring")}</p>}</Card></div>;
+ <h2 className="my-4 text-xl font-semibold">{t("expiring")}</h2><Table><thead><tr><th>{t("equipment")}</th><th>{t("right")}</th><th>{t("end")}</th><th>{t("days")}</th></tr></thead><tbody>{done?.expiring.map(row => <tr key={row.equipment + row.right + row.endsAt}><td>{row.equipment}</td><td>{t("enums:RightType." + row.right)}</td><td>{new Intl.DateTimeFormat(i18n.language).format(new Date(row.endsAt))}</td><td>{row.daysLeft}</td></tr>)}</tbody></Table>{!done && <p className="mt-4 text-muted">{t(user?.workspace ? "workspaceEmpty" : "empty")}</p>}{done && !done.expiring.length && <p className="mt-4 text-muted">{t("noExpiring")}</p>}</Card></div>;
 }

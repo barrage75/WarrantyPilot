@@ -9,7 +9,8 @@ import type { components } from "@/api/schema";
 import i18n from "@/i18n";
 import { apiErrorKey } from "@/api/errors";
 import { ApiError } from "@/api/client";
-import { TestSession, sessionUser } from "@/test/http";
+import { sessionUser } from "@/test/http";
+import { TestSession } from "@/test/TestSession";
 import { resetPendingValidations } from "@/lib/pendingValidation";
 const person = "10000000-0000-4000-8000-000000000001";
 const caseId = "20000000-0000-4000-8000-000000000002";
@@ -111,6 +112,19 @@ it.each(["fr", "en"])("shows dated Home evidence while keeping raw paths in nest
  expect(screen.getByText(excerpt, { selector: "blockquote" })).toBeVisible();
  expect(visibleText(container)).not.toContain(path);
  expect(container.querySelectorAll("blockquote")).toHaveLength(1);
+});
+
+it.each([
+ ["fr", "Holo est désactivé : configurez HCOMPANY_API_KEY pour l’utiliser.", "Holo s’est arrêté sans envoyer la demande."],
+ ["en", "Holo is disabled. Set HCOMPANY_API_KEY to use it.", "Holo stopped without submitting the request."],
+])("shows actionable Holo status in %s", async (language, missing, manual) => {
+ await i18n.changeLanguage(language);
+ events = ["hcompany_key_missing", "agent_needs_operator"].map((code, index) => ({
+  seq: index + 1, case_id: caseId, type: "action_step", actor: "agent", at: "2026-01-01T12:00:00Z", payload: { text: "[hcompany] " + code },
+ }));
+ show("detail");
+ expect(await screen.findByText(missing)).toBeVisible();
+ expect(screen.getByText(text => text.startsWith(manual))).toBeVisible();
 });
 
 it("shows the queue and validates after the undo window with the session as actor", async () => {
@@ -256,6 +270,15 @@ it("renders browser steps with screenshots and the structured Dell case number",
  expect(screen.getByRole("dialog")).toBeInTheDocument();
  await i18n.changeLanguage("en");
  expect(screen.getAllByRole("img", { name: "Browser step screenshot" }).length).toBeGreaterThan(0);
+});
+
+it.each(["fr", "en"])("shows the journal warning separately from the Dell confirmation in %s", async language => {
+ await i18n.changeLanguage(language);
+ events = [{ seq: 1, case_id: caseId, type: "action_step", actor: "system", at: "2026-01-01T12:00:00Z", payload: { error: "step_journal_failed", case_number: "DELL-REP-123456" } }];
+ show("detail");
+ const message = language === "fr" ? "Dell a accepté le dossier, mais une étape n’a pas pu être enregistrée dans le journal." : "Dell accepted the case, but a step could not be saved in the journal.";
+ expect(await screen.findByText(message)).toBeVisible();
+ expect(screen.getByText(/DELL-REP-123456/)).toBeVisible();
 });
 
 it.each(["fr", "en"])("formats generated evidence with document fact labels and values in %s", async language => {

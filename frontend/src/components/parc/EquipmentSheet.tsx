@@ -6,10 +6,13 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { Button } from "@/components/ui/button";
 import { EquipmentIcon } from "@/components/bento/EquipmentIcon";
 import { WarrantyRing } from "@/components/bento/WarrantyRing";
+import { useOperator } from "@/operator-state";
+import { ManufacturerWarranty } from "./ManufacturerWarranty";
 import type { FleetEquipment } from "./data";
 
 export function EquipmentSheet({ item, onClose, returnFocus }: { item: FleetEquipment | null; onClose: () => void; returnFocus: () => void }) {
  const { t, i18n } = useTranslation("parc"), reduced = useReducedMotion();
+ const { user } = useOperator();
  const date = (value: string | null) => value ? new Intl.DateTimeFormat(i18n.language, { dateStyle: "long" }).format(new Date(value)) : t("unknown");
  return <Dialog open={!!item} onOpenChange={open => { if (!open) onClose(); }}>
   {item && <DialogContent onCloseAutoFocus={event => { event.preventDefault(); returnFocus(); }} className="w-[min(95vw,42rem)] p-0">
@@ -18,6 +21,7 @@ export function EquipmentSheet({ item, onClose, returnFocus }: { item: FleetEqui
     <div><DialogTitle>{item.label}</DialogTitle><DialogDescription>{item.assigned_to?.name ?? t("unassigned")} · {item.serial}</DialogDescription></div>
     <p className="text-sm text-muted">{t(`coverage.${item.coverage}`)}</p>
     <dl className="grid gap-5 sm:grid-cols-2"><div><dt className="text-sm text-muted">{t("purchaseDate")}</dt><dd className="mt-1 font-medium">{date(item.purchase_date)}</dd></div><div><dt className="text-sm text-muted">{t("warrantyEnd")}</dt><dd className="mt-1 font-medium">{date(item.warranty_end)}</dd></div></dl>
+    {user?.workspace && <ManufacturerWarranty key={item.equipment_id} equipmentId={item.equipment_id}/>}
     <div className="flex flex-wrap gap-3">{item.invoice_document_id && <Button variant="outline" asChild><Link to={`/documents?document=${encodeURIComponent(item.invoice_document_id)}`}><FileText size={16}/>{t("invoice")}</Link></Button>}{item.open_case_id && <Button variant="outline" asChild><Link to={`/cases/${item.open_case_id}`}>{t("openCase")}<ArrowUpRight size={16}/></Link></Button>}<Button asChild><Link to={`/chat?message=${encodeURIComponent(t("faultMessage", { serial: item.serial }))}`}>{t("reportFault")}</Link></Button></div>
    </motion.div>
   </DialogContent>}

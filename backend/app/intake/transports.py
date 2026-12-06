@@ -29,14 +29,20 @@ class Inbox(Protocol):
 class MaildirInbox:
     badge = RealityBadge.REPRODUCTION
 
-    def __init__(self, path: Path = Path("runtime/inbox")) -> None:
+    def __init__(self, path: Path = Path("runtime/inbox"), *, production: bool = False) -> None:
+        self.path = path
+        if production:
+            self.badge = RealityBadge.REAL
         for folder in ("cur", "new", "tmp"):
             (path / folder).mkdir(parents=True, exist_ok=True)
         self.maildir = mailbox.Maildir(str(path), create=True)
 
     def fetch_replies(self) -> list[EmailMessage]:
         # Only the inbox, never the .sent folder used by LocalSmtpTransport.
-        return [parse_message(message.as_bytes()) for message in self.maildir]
+        return [
+            parse_message(message.as_bytes())
+            for message in mailbox.Maildir(str(self.path), create=False)
+        ]
 
 
 class GmailTransport:

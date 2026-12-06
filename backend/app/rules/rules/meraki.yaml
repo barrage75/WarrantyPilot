@@ -1,0 +1,20 @@
+rules: []
+catalogue:
+  id: meraki
+  brand: "Cisco Meraki"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["Meraki","Cisco"]
+  families: ["Meraki MR","Meraki MX","Meraki MS"]
+  products:
+    - {name: "MR76 (Outdoor MR)", months: 12, source_url: "https://documentation.meraki.com/Wireless/Product_Information/Overviews_and_Datasheets/MR76_Datasheet", match: ["MR76"]}
+    - {name: "MR/CW Indoor · MX · Z · MG · MS/CS", months: null, source_url: "https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Support/Returns_(RMAs)%2C_Warranties_and_End-of-Life_Information", match: [], qualifier: lifetime}
+  start_event: ship_date
+  proof: {fields: ["serial_number", "ship_date"], source_url: "https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Support/Returns_(RMAs)%2C_Warranties_and_End-of-Life_Information"}
+  exclusions: null
+  extensions:
+    - {value: "Cisco RMA Upgrade", source_url: "https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Support/Returns_(RMAs)%2C_Warranties_and_End-of-Life_Information"}
+  portal: {value: "https://dashboard.meraki.com/", source_url: "https://documentation.meraki.com/Platform_Management/Dashboard_Administration/Troubleshooting_and_Support/Support/Returns_(RMAs)%2C_Warranties_and_End-of-Life_Information"}
+  form: null
+  email: null
+  phone: {value: "+33 1 86 65 34 06", source_url: "https://www.cisco.com/site/us/en/about/corporate-strategy-office/acquisitions/meraki/support.html"}

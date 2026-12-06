@@ -1,10 +1,28 @@
 import re
-from email.utils import parseaddr
+from collections.abc import Iterable
+from email.errors import MessageError
+from email.message import EmailMessage
+from email.utils import getaddresses, parseaddr
 from typing import Any, Protocol
+
+from lxml import etree, html
 
 from app.actions.email.ledger import SentLedger
 from app.actions.email.transports import MailTransport
 from app.contracts.models import Case
+
+
+def _body(message: EmailMessage) -> str:
+    part = message.get_body(preferencelist=("plain", "html"))
+    content = part.get_content() if part else ""
+    if not isinstance(content, str):
+        return ""
+    if part is None or part.get_content_type() != "text/html" or not content.strip():
+        return content
+    root = html.document_fromstring(content, parser=html.HTMLParser(no_network=True))
+    for element in root.xpath("//script | //style | //head | //template"):
+        element.drop_tree()
+    return " ".join(root.itertext())
 
 
 class ReplyClassifier(Protocol):
@@ -17,15 +35,20 @@ class KeywordReplyClassifier:
         groups = {
             "rejected": (
                 "refusé",
+                "refusée",
                 "rejeté",
+                "rejetée",
                 "hors garantie",
                 "denied",
                 "rejected",
                 "not covered",
                 "not accepted",
                 "non accepté",
+                "non acceptée",
                 "pas accepté",
+                "pas acceptée",
                 "ne peut pas être accepté",
+                "ne peut pas être acceptée",
                 "cannot be accepted",
             ),
             "info_requested": (
@@ -34,7 +57,16 @@ class KeywordReplyClassifier:
                 "please provide",
                 "additional information",
             ),
-            "accepted": ("accepté", "approuvé", "numéro de retour", "rma", "approved", "accepted"),
+            "accepted": (
+                "accepté",
+                "acceptée",
+                "approuvé",
+                "approuvée",
+                "numéro de retour",
+                "rma",
+                "approved",
+                "accepted",
+            ),
         }
         return next(
             (
@@ -59,25 +91,57 @@ class EmailReplyChecker:
         self.sender = parseaddr(sender)[1].casefold()
 
     def check(self, case: Case) -> list[dict[str, Any]]:
-        ids = {e["message_id"] for e in self.ledger.for_case(str(case.id))}
+        return self.check_messages(case, self.transport.fetch_replies())
+
+    def check_messages(
+        self, case: Case, messages: Iterable[EmailMessage], *, require_reference: bool = False
+    ) -> list[dict[str, Any]]:
+        entries = self.ledger.for_case(str(case.id))
+        ids = {entry["message_id"] for entry in entries}
+        recipients = {
+            entry["message_id"]: str((entry.get("proof") or {}).get("recipient") or "").casefold()
+            for entry in entries
+            if entry.get("state") == "sent"
+        }
         results = []
-        for msg in self.transport.fetch_replies():
-            if str(msg.get("Message-ID", "")) in ids or (
-                self.sender and parseaddr(str(msg.get("From", "")))[1].casefold() == self.sender
+        for msg in messages:
+            if require_reference and (
+                len(msg.get_all("Message-ID", [])) != 1
+                or not str(msg.get("Message-ID", "")).strip()
             ):
+                continue
+            addresses = getaddresses([str(header) for header in msg.get_all("From", [])])
+            sender = addresses[0][1].casefold() if len(addresses) == 1 else ""
+            if str(msg.get("Message-ID", "")) in ids or (self.sender and sender == self.sender):
                 continue
             matched = ""
             for header in ("In-Reply-To", "References"):
-                if ids.intersection(re.findall(r"<[^<>]+>", str(msg.get(header, "")))):
+                references = ids.intersection(re.findall(r"<[^<>]+>", str(msg.get(header, ""))))
+                domain = sender.rpartition("@")[2] if "@" in sender else ""
+                if references and (
+                    not require_reference
+                    or (
+                        domain
+                        and any(
+                            recipients.get(ref, "").rpartition("@")[2] == domain
+                            for ref in references
+                        )
+                    )
+                ):
                     matched = header
                     break
-            if not matched and str(msg.get("X-WarrantyPilot-Case", "")) == str(case.id):
+            if (
+                not matched
+                and not require_reference
+                and str(msg.get("X-WarrantyPilot-Case", "")) == str(case.id)
+            ):
                 matched = "X-WarrantyPilot-Case"
             if not matched:
                 continue
-            part = msg.get_body(preferencelist=("plain",))
-            content = part.get_content() if part else ""
-            text = content if isinstance(content, str) else ""
+            try:
+                text = _body(msg)
+            except (LookupError, MessageError, ValueError, etree.ParserError):
+                continue
             subject = str(msg.get("Subject", ""))
             data = subject + "\n" + text
             injection = bool(

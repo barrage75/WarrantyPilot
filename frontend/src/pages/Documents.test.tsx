@@ -28,7 +28,7 @@ beforeEach(async () => {
   if (url.pathname === "/api/documents") return Response.json({ items: empty ? [] : [{ ...item, state: listState, suspicious: listSuspicious }], total, limit: 20, offset: Number(url.searchParams.get("offset")) });
   if (url.pathname === "/api/documents/doc-1") return Response.json({ ...item, facts: [{ field: "invoice_number", value: "INV-42", confidence: 1 }, { field: "supplier_name", value: "Appelia", confidence: 1 }, { field: "lines[1].model", value: "Dell Latitude 7440", confidence: 0.9 }] });
   if (url.pathname === "/api/documents/upload") { await gate; return Response.json(serverStatus === 200 ? uploadResult : { detail: "Document invalide" }, { status: serverStatus }); }
-  if (url.pathname === "/api/intake/poll") return Response.json({ messages: [{ state: "failure" }, { state: "invoice" }, { state: "invoice" }, { state: "duplicate" }, { state: "quarantined" }, { state: "ignored" }] });
+  if (url.pathname === "/api/intake/poll") return Response.json({ messages: [{ state: "failure" }, { state: "triage" }, { state: "invoice" }, { state: "invoice" }, { state: "duplicate" }, { state: "quarantined" }, { state: "ignored" }] });
   return Response.json({ detail: "Not found" }, { status: 404 });
  }));
 });
@@ -172,6 +172,7 @@ it("polls the inbox, summarises every state, and refreshes", async () => {
  await render(); await userEvent.click(screen.getByRole("button", { name: "Relever la boîte de réception" }));
  expect(await screen.findByText("Factures : 2")).toBeInTheDocument();
  for (const text of ["Signalements : 1", "Doublons : 1", "En quarantaine : 1", "Ignorés : 1"]) expect(screen.getByText(text)).toBeInTheDocument();
+ expect(screen.getByText("Équipement à identifier avant validation : 1")).toBeInTheDocument();
  expect(calls.some(call => call.path === "/api/intake/poll" && call.method === "POST")).toBe(true);
  expect(calls.filter(call => call.path.startsWith("/api/documents?")).length).toBe(2);
 });
@@ -181,7 +182,7 @@ it("uses the drop zone as the only visible keyboard file control", async () => {
  const dropzone = screen.getByRole("button", { name: /Déposez/ });
  expect(input).toHaveClass("sr-only");
  expect(input).toHaveAttribute("id", "document-file");
- expect(input).toHaveAttribute("accept", ".pdf,.xml");
+ expect(input).toHaveAttribute("accept", ".pdf,.xml,.jpg,.jpeg,.png");
  expect(input).toHaveAttribute("aria-describedby", "document-formats");
  expect(screen.queryByText("Choisir un fichier")).not.toBeInTheDocument();
  await userEvent.tab(); expect(dropzone).toHaveFocus();

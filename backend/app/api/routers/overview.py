@@ -67,7 +67,7 @@ def overview(
                 .order_by(tables.equipment_documents.c.document_id)
             )
         }
-    engine = rules_engine(application)
+        engine = rules_engine(application, session)
     result = []
     for item in equipment:
         assignee_id = str(item.assigned_to) if item.assigned_to else None
@@ -83,7 +83,7 @@ def overview(
             rights,
         )
         end = dates.get("warranty_end")
-        days = (end - application.state.app_settings.demo_today).days if end else None
+        days = (end - application.state.app_settings.today).days if end else None
         state = Coverage.UNKNOWN
         if verdict.channel and verdict.channel.value == "email_lessor":
             state = Coverage.LEASED

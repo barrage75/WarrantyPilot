@@ -12,7 +12,7 @@ import "./command.css";
 
 const pages = [["home", "/"], ["parc", "/parc"], ["cases", "/cases"], ["chat", "/chat"], ["documents", "/documents"], ["dashboard", "/dashboard"], ["purchaseGuard", "/purchase-guard"], ["journal", "/journal"], ["settings", "/settings"], ["demo", "/demo"]] as const;
 export function CommandPalette() {
- const { t } = useTranslation("command"), { t: translate } = useTranslation(), navigate = useNavigate(), { isAdmin } = useOperator();
+ const { t } = useTranslation("command"), { t: translate } = useTranslation(), navigate = useNavigate(), { isAdmin, user } = useOperator();
  const [open, setOpen] = useState(false), [search, setSearch] = useState("");
  const q = useDeferredValue(search.trim());
  useEffect(() => {
@@ -23,7 +23,8 @@ export function CommandPalette() {
  const cases = useQuery({ queryKey: ["cases"], queryFn: async () => unwrap(await client.GET("/api/cases")), enabled: open });
  const matchedEquipment = (equipment.data ?? []).slice(0, 6);
  const matchedCases = (cases.data ?? []).filter(item => `${item.id} ${equipment.data?.find(device => device.equipment_id === item.equipment_id)?.label ?? ""} ${translate(`enums:CaseStatus.${item.status}`)}`.toLocaleLowerCase().includes(q.toLocaleLowerCase())).slice(0, 5);
- const matchedPages = pages.filter(([ns, path]) => (isAdmin || !["/demo", "/settings"].includes(path)) && translate(`${ns}:title`).toLocaleLowerCase().includes(q.toLocaleLowerCase()));
+ const availablePages = user?.workspace ? [...pages.filter(([, path]) => path !== "/demo"), ["workspace", "/account"] as const] : pages;
+ const matchedPages = availablePages.filter(([ns, path]) => (isAdmin || !["/demo", "/settings"].includes(path)) && translate(`${ns}:title`).toLocaleLowerCase().includes(q.toLocaleLowerCase()));
  function go(path: string) { setOpen(false); setSearch(""); navigate(path); }
  return <>
   <Button variant="outline" className="h-10 min-w-0 justify-start gap-2 border-line px-3 text-muted sm:w-[min(24vw,290px)] sm:px-4 xl:w-[380px] xl:shrink-0" aria-label={t("open")} data-testid="command-trigger" onClick={() => setOpen(true)}><Search size={17} className="shrink-0"/><span className="hidden min-w-0 flex-1 truncate text-left sm:inline xl:text-xs">{t("input")}</span><kbd className="hidden shrink-0 rounded-md bg-canvas px-1.5 py-0.5 text-[11px] text-muted lg:inline">{t("shortcut")}</kbd></Button>

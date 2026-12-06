@@ -6,6 +6,23 @@
 # d'expédition ; si elle est inconnue, la date de facture sert d'approximation et le verdict est dégradé
 # en likely_covered lorsque l'expiration est proche.
 # En production : API officielle Dell TechDirect (pas de robot sur dell.com — Acceptable Use Policy).
+catalogue:
+  id: dell
+  brand: Dell
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: [Latitude, OptiPlex, Precision]
+  products:
+    - {name: "Latitude / OptiPlex / Precision", months: null, qualifier: model_dependent, match: [], source_url: "https://www.dell.com/support/contents/fr-fr/article/warranty/prosupport-suite-for-pcs"}
+  proof: null
+  exclusions: null
+  extensions:
+    - {value: ProSupport / ProSupport Plus, source_url: "https://www.dell.com/support/contents/fr-fr/article/warranty/prosupport-suite-for-pcs"}
+  portal: {value: "https://www.dell.com/support/home/fr-fr", source_url: "https://www.dell.com/support/contents/fr-fr/article/warranty/prosupport-suite-for-pcs"}
+  form: {value: "https://www.dell.com/support/incidents-online/fr-fr/contactus/dynamic", source_url: "https://www.dell.com/support/incidents-online/fr-fr/contactus/dynamic"}
+  email: null
+  phone: null
 defaults: &dell
   version: "1"
   source_url: https://www.dell.com/en-us/lp/dt/warranty-support-services

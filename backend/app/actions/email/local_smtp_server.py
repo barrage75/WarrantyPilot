@@ -1,11 +1,13 @@
 import argparse
 import asyncio
 import mailbox
+from pathlib import Path
 from types import TracebackType
 
 
 class LocalSmtpServer:
     def __init__(self, maildir_path: str, port: int = 0) -> None:
+        Path(maildir_path).parent.mkdir(parents=True, exist_ok=True)
         self.maildir = mailbox.Maildir(maildir_path, create=True)
         self.port = port
         self.server: asyncio.Server | None = None
