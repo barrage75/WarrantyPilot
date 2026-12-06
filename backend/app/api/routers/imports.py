@@ -395,8 +395,8 @@ async def parse_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ParseTabularResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))
@@ -424,8 +424,8 @@ async def preview_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ImportPreviewResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))
@@ -468,8 +468,8 @@ async def commit_tabular(
     app_settings: AppSettings = Depends(get_app_settings),
     _operator: Operator = Depends(require_admin),
 ) -> ImportReportResponse:
-    _require_workspace_ready(session, app_settings)
     fields, files = await _parse_multipart(request, max_bytes=MAX_TABULAR_BYTES)
+    _require_workspace_ready(session, app_settings)
     if not files:
         raise HTTPException(status_code=400, detail="Fichier CSV ou Excel requis")
     kind = _parse_kind(fields.get("kind"))

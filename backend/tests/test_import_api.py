@@ -17,6 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 
@@ -221,6 +222,46 @@ def test_tabular_routes_parse_in_worker_threads(
 
     assert len(parser_thread_ids) == 3
     assert all(thread_id in worker_thread_ids for thread_id in parser_thread_ids)
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/import/parse", "/api/import/preview", "/api/import/commit"]
+)
+def test_tabular_routes_read_body_before_workspace_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    order: list[str] = []
+    original_multipart = import_routes._parse_multipart
+    original_workspace_check = import_routes._require_workspace_ready
+    csv_bytes = b"brand,model,serial\nDell,Latitude,SN-ORDER-1\n"
+
+    async def read_multipart_first(*args: Any, **kwargs: Any) -> Any:
+        result = await original_multipart(*args, **kwargs)
+        order.append("multipart")
+        return result
+
+    with _client(tmp_path) as (client, _):
+        production_settings = client.app.state.app_settings.model_copy(
+            update={"mode": "production"}
+        )
+
+        def check_workspace_after_body(session: Any, _settings: Any) -> Any:
+            order.append("workspace")
+            return original_workspace_check(session, production_settings)
+
+        monkeypatch.setattr(import_routes, "_parse_multipart", read_multipart_first)
+        monkeypatch.setattr(
+            import_routes, "_require_workspace_ready", check_workspace_after_body
+        )
+        response = client.post(
+            path,
+            files={"file": ("fleet.csv", csv_bytes, "text/csv")},
+            data={"kind": "equipment", "mapping": "{}"},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Workspace setup required"
+    assert order == ["multipart", "workspace"]
 
 
 def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
