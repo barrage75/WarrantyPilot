@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_app_settings, get_session, require_admin, require_session
 from app.api.routers.intake import get_intake
-from app.contracts.enums import EventType, FactSource, VerdictValue
+from app.contracts.enums import EventType, FactField, FactSource, VerdictValue
 from app.core import tables
 from app.core.auth import Operator
 from app.core.journal import append_event
@@ -692,6 +692,33 @@ def confirm_fact(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Fait introuvable")
+    document_id = row["document_id"]
+    if row["field"] == FactField.SECURITY_SUSPICIOUS.value:
+        raise HTTPException(
+            status_code=409,
+            detail="Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être modifiés.",
+        )
+    if document_id is not None:
+        quarantine_state = session.execute(
+            select(tables.events.c.payload["state"].as_string())
+            .where(
+                tables.events.c.type == EventType.INTAKE_DOCUMENT_RECEIVED.value,
+                tables.events.c.payload["document_id"].as_string() == document_id,
+            )
+            .order_by(tables.events.c.seq.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        security_fact = session.execute(
+            select(tables.facts.c.id).where(
+                tables.facts.c.document_id == document_id,
+                tables.facts.c.field == FactField.SECURITY_SUSPICIOUS.value,
+            )
+        ).first()
+        if quarantine_state == "quarantined" or security_fact is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Les faits de sécurité ou d’un document en quarantaine ne peuvent pas être modifiés.",
+            )
     new_value = body.value if body.value is not None else row["value"]
     session.execute(
         update(tables.facts)

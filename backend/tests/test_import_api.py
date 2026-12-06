@@ -19,11 +19,13 @@ from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
 
 from app.api.main import create_app
-from app.contracts.enums import FactSource
+from app.contracts.enums import EventType, FactSource
+from app.core.journal import append_event
 from app.core.db import create_schema, make_engine
 from app.core.settings import AppSettings
-from app.core.tables import equipment, events, facts, suppliers
+from app.core.tables import documents, equipment, events, facts, suppliers
 from tests.auth_helpers import login
+from sqlalchemy.orm import Session
 
 
 @contextmanager
@@ -304,6 +306,89 @@ def test_batch_zip_upload_manual_link_and_fact_confirm(tmp_path: Path) -> None:
         with engine.connect() as conn:
             ev = conn.execute(events.select()).fetchall()
         assert any(row.type == "fact_corrected" for row in ev)
+
+
+def test_fact_confirmation_rejects_quarantined_documents_and_security_facts(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as (client, engine):
+        quarantined_document_id = str(uuid4())
+        security_document_id = str(uuid4())
+        quarantined_fact_id = str(uuid4())
+        security_fact_id = str(uuid4())
+        with Session(engine) as session, session.begin():
+            for document_id, filename in (
+                (quarantined_document_id, "quarantined.pdf"),
+                (security_document_id, "security.pdf"),
+            ):
+                session.execute(
+                    documents.insert().values(
+                        id=document_id,
+                        kind="invoice",
+                        filename=filename,
+                        sha256=uuid4().hex * 2,
+                        mime="application/pdf",
+                        source="upload",
+                    )
+                )
+            session.execute(
+                facts.insert().values(
+                    id=quarantined_fact_id,
+                    document_id=quarantined_document_id,
+                    field="serial",
+                    value="UNTRUSTED-SERIAL",
+                    provenance={},
+                    confidence=0.5,
+                    source=FactSource.STRUCTURED.value,
+                )
+            )
+            session.execute(
+                facts.insert().values(
+                    id=security_fact_id,
+                    document_id=security_document_id,
+                    field="security.suspicious",
+                    value=[{"kind": "hidden_text"}],
+                    provenance={},
+                    confidence=1.0,
+                    source=FactSource.CLASSIFIER.value,
+                )
+            )
+            append_event(
+                session,
+                EventType.INTAKE_DOCUMENT_RECEIVED,
+                actor="system",
+                payload={"document_id": quarantined_document_id, "state": "quarantined"},
+            )
+        with engine.connect() as conn:
+            corrected_events_before = sum(
+                row.type == EventType.FACT_CORRECTED.value for row in conn.execute(events.select())
+            )
+
+        for fact_id in (quarantined_fact_id, security_fact_id):
+            response = client.post(
+                f"/api/import/facts/{fact_id}/confirm",
+                json={"value": "ATTACKER-CONTROLLED"},
+            )
+            assert response.status_code == 409
+            assert "quarantaine" in response.json()["detail"].lower()
+
+        with engine.connect() as conn:
+            assert (
+                conn.execute(facts.select().where(facts.c.id == quarantined_fact_id))
+                .one()
+                .value
+                == "UNTRUSTED-SERIAL"
+            )
+            assert (
+                conn.execute(facts.select().where(facts.c.id == security_fact_id))
+                .one()
+                .value
+                == [{"kind": "hidden_text"}]
+            )
+            corrected_events_after = sum(
+                row.type == EventType.FACT_CORRECTED.value for row in conn.execute(events.select())
+            )
+        assert corrected_events_after == corrected_events_before
 
 
 def test_batch_rejects_zip_path_traversal(tmp_path: Path) -> None:
