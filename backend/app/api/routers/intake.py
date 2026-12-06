@@ -142,10 +142,13 @@ def get_intake(request: Request) -> IntakeService:
     injected = request.app.state.services.get("intake")
     if injected is not None:
         return cast(IntakeService, injected)
-    # No shared AppSettings edit: these runtime paths belong to this lot.
+    production = request.app.state.app_settings.is_production
+    runtime = "runtime/production" if production else "runtime"
     return IntakeService(
-        MaildirInbox(Path(os.getenv("WP_INTAKE_MAILDIR", "runtime/inbox"))),
-        DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", "runtime/intake/documents"))),
+        MaildirInbox(
+            Path(os.getenv("WP_INTAKE_MAILDIR", f"{runtime}/inbox")), production=production
+        ),
+        DocumentIntake(Path(os.getenv("WP_INTAKE_DOCUMENTS", f"{runtime}/intake/documents"))),
     )
 
 

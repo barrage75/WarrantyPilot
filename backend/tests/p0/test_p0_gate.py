@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import mailbox
+from datetime import date
 from decimal import Decimal
 from email.utils import getaddresses
 from pathlib import Path
@@ -166,6 +167,7 @@ async def test_p0_gate(
                     assert checklist["steps"]
                     assert all(not step["done"] for step in checklist["steps"].values())
 
+                    today_before_submission = date.today()
                     validated = _json(
                         await client.post(
                             f"/api/cases/{dell_case_id}/validate",
@@ -181,6 +183,12 @@ async def test_p0_gate(
                     browser_action = dell_actions[0]["action"]
                     assert browser_action["channel"] == "browser_portal"
                     assert browser_action["payload"]["portal_claim"]["service_tag"] == "7XK4L93"
+                    assert (
+                        date.fromisoformat(
+                            browser_action["payload"]["portal_claim"]["availability_date"]
+                        )
+                        > today_before_submission
+                    )
                     browser_result = dell_actions[0]["results"][0]
                     assert browser_result["status"] == "success"
                     browser_proof = json.loads(browser_result["proof"])

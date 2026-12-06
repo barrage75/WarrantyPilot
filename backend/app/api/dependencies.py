@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import SESSION_COOKIE, Operator, resolve_session
+from app.core.db import begin_read_transaction
 from app.core.orchestrator import Orchestrator
 from app.core.settings import AppSettings
 from app.core.tables import people
@@ -25,6 +26,12 @@ def get_session(request: Request) -> Generator[Session, None, None]:
         yield session
     finally:
         session.close()
+
+
+def get_read_session(request: Request) -> Generator[Session, None, None]:
+    with request.app.state.session_factory() as session:
+        begin_read_transaction(session)
+        yield session
 
 
 def get_app_settings(request: Request) -> AppSettings:
@@ -59,7 +66,10 @@ def require_session(request: Request) -> Operator:
     operator = None
     if token:
         with request.app.state.session_factory() as session:
-            operator = resolve_session(session, token)
+            begin_read_transaction(session)
+            operator = resolve_session(
+                session, token, production=get_app_settings(request).is_production
+            )
     if operator is None:
         raise HTTPException(
             status_code=401,

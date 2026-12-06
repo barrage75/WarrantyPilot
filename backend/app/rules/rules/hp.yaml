@@ -1,0 +1,20 @@
+rules: []
+catalogue:
+  id: hp
+  brand: "HP"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: ["Hewlett Packard"]
+  families: ["EliteBook","ProBook","ZBook","LaserJet"]
+  products:
+    - {name: "EliteBook 6 G1a 14 (A27CFEA#ABF)", months: 12, source_url: "https://www.hp.com/fr-fr/shop/products/laptops/pc-portable-ia-hp-elitebook-6-g1a-14-pouces-hp-wolf-pro-security-edition-a27cfea-abf", match: ["A27CFEA#ABF"]}
+    - {name: "ProBook 4 G1i 14 (A23R2EA#ABF)", months: 12, source_url: "https://www.hp.com/fr-fr/shop/products/laptops/hp-probook-4-g1i-14-inch-notebook-ai-pc-a23r2ea-abf", match: ["A23R2EA#ABF"]}
+    - {name: "EliteBook / ProBook / ZBook / LaserJet", months: null, source_url: "https://www.hp.com/fr-fr/tech-takes/PC-portables/tutoriel/verifier-garantie-hp.html", match: [], qualifier: model_dependent}
+  proof: {fields: ["purchase_date"], source_url: "https://www.hp.com/fr-fr/tech-takes/PC-portables/tutoriel/verifier-garantie-hp.html"}
+  exclusions: {fields: ["accidental_damage","liquid_damage"], source_url: "https://www.hp.com/fr-fr/tech-takes/PC-portables/tutoriel/verifier-garantie-hp.html"}
+  extensions:
+    - {value: "HP Care Pack", source_url: "https://www.hp.com/fr-fr/shop/products/carepacks/extension-de-garantie-3-ans-intervention-sur-site-u85rze"}
+  portal: {value: "https://support.hp.com/fr-fr/contact", source_url: "https://support.hp.com/fr-fr/contact"}
+  form: null
+  email: null
+  phone: null

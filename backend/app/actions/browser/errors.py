@@ -19,6 +19,7 @@ class PortalErrorCode(StrEnum):
     UNKNOWN_SERVICE_TAG = "unknown_service_tag"
     WARRANTY_EXPIRED = "warranty_expired"
     CASE_NUMBER_MISSING = "case_number_missing"
+    STEP_JOURNAL_FAILED = "step_journal_failed"
 
 
 ENGINE_SIDE_ERRORS = frozenset(
@@ -42,3 +43,8 @@ class PortalError(Exception):
     @property
     def fallback_allowed(self) -> bool:
         return self.code in ENGINE_SIDE_ERRORS
+
+
+class StepJournalError(PortalError):
+    def __init__(self) -> None:
+        super().__init__(PortalErrorCode.STEP_JOURNAL_FAILED)

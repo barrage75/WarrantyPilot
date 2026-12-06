@@ -81,6 +81,7 @@
   "summary": "Bilan de la relève",
   "pollStates": {
     "failure": "Signalements : {{count}}",
+    "triage": "Équipement à identifier avant validation : {{count}}",
     "invoice": "Factures : {{count}}",
     "duplicate": "Doublons : {{count}}",
     "quarantined": "En quarantaine : {{count}}",

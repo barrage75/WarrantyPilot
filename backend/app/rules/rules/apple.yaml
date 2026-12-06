@@ -1,0 +1,20 @@
+rules: []
+catalogue:
+  id: apple
+  brand: "Apple"
+  version: "1"
+  consulted_on: 2026-12-06
+  aliases: []
+  families: ["MacBook Pro","MacBook Air","Mac mini","Mac Studio","iMac"]
+  products:
+    - {name: "MacBook Pro", months: 12, source_url: "https://www.apple.com/fr-business/shop/open/salespolicies", match: ["MacBook Pro*"]}
+    - {name: "MacBook Air / iMac / Mac mini / Mac Studio", months: 12, source_url: "https://www.apple.com/fr-business/shop/open/salespolicies", match: ["MacBook Air*","iMac*","Mac mini*","Mac Studio*"]}
+  proof: {fields: ["purchase_date"], source_url: "https://www.apple.com/fr/legal/warranty/products/france-warranty.html"}
+  exclusions: {fields: ["accidental_damage","liquid_damage","third_party_repair","misuse","consumable_wear"], source_url: "https://www.apple.com/fr/legal/warranty/products/france-warranty.html"}
+  extensions:
+    - {value: "AppleCare+ for Business", source_url: "https://support.apple.com/fr-fr/guide/business/axm42903165e/web"}
+    - {value: "AppleCare for Enterprise", source_url: "https://www.apple.com/fr/legal/sales-support/applecare/applecareforenterprisefrfr.html"}
+  portal: {value: "https://support.apple.com/fr-fr/mac-laptops/repair", source_url: "https://support.apple.com/fr-fr/mac-laptops/repair"}
+  form: {value: "https://support.apple.com/fr-fr/106932", source_url: "https://support.apple.com/fr-fr/106932"}
+  email: null
+  phone: null
